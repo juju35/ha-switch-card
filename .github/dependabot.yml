@@ -17,7 +17,7 @@ updates:
         patterns: ["*"]
   # Bumps the hook revisions in .pre-commit-config.yaml, including the biome hook's
   # additional_dependencies pin (@biomejs/biome). The Lint workflow reads the Biome version from that
-  # file; only the biome.json $schema must be bumped by hand (the Lint workflow fails until it is).
+  # file; biome.json carries no versioned $schema, so nothing is bumped by hand.
   - package-ecosystem: pre-commit
     directory: /
     schedule:
