@@ -94,9 +94,13 @@ async function openCard(browser, s, { icons = {}, hass = {}, extra = "" } = {}) 
   return page;
 }
 
+// --disable-partial-raster: redraw whole tiles, so anti-aliased edges do not depend on the frames drawn before.
+const launch = () =>
+  chromium.launch({ args: ["--disable-partial-raster"], ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
+
 // Renders each shot { file, type, theme, width, config, hass?, after? } into screenshots/<file>.png.
 export async function render(shots, opts = {}) {
-  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  const browser = await launch();
   for (const s of shots) {
     const page = await openCard(browser, s, opts);
     // The card plus the 16px page padding around it, on the theme background.
@@ -120,10 +124,10 @@ export async function render(shots, opts = {}) {
 }
 
 // Records the header of each gif { file, type, theme, width, config, seconds } into screenshots/<file>.gif (needs
-// ffmpeg on PATH): every animation of the page and of the card is paused and stepped frame by frame, so the GIF is the
-// same whatever the machine's speed, and `seconds` is a whole number of every rhythm, so it loops seamlessly.
+// ffmpeg on PATH): every animation of the page and of every shadow root is paused and stepped frame by frame, so the
+// GIF is the same whatever the machine's speed, and `seconds` is a whole number of every rhythm, so it loops seamlessly.
 export async function recordGifs(gifs, opts = {}, fps = 12) {
-  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  const browser = await launch();
   for (const g of gifs) {
     const page = await openCard(browser, g, opts);
     // The banner only, with a few pixels of the page around it.
@@ -136,8 +140,15 @@ export async function recordGifs(gifs, opts = {}, fps = 12) {
     const frames = Math.round(fps * g.seconds);
     for (let i = 0; i < frames; i++) {
       await page.evaluate((t) => {
-        const card = document.querySelector("#root").firstElementChild;
-        for (const a of [...document.getAnimations(), ...card.shadowRoot.getAnimations()]) {
+        // The document's and every shadow root's animations (nested roots included): a root's getAnimations() also
+        // returns those of ::before / ::after, which an element's own getAnimations() leaves out.
+        const all = new Set();
+        const walk = (root) => {
+          for (const a of root.getAnimations()) all.add(a);
+          for (const el of root.querySelectorAll("*")) if (el.shadowRoot) walk(el.shadowRoot);
+        };
+        walk(document);
+        for (const a of all) {
           a.pause();
           a.currentTime = t;
         }
