@@ -251,7 +251,18 @@ test("power toggle: turning off asks for a confirmation at the top of the card, 
   // At the top of the card, not centred; buttons not filled.
   const { HaSwitchCard } = loadCard("ha-switch-card.js", ["HaSwitchCard"]);
   assert.match(cssRule(HaSwitchCard.styles, ".backdrop"), /align-items: flex-start/);
-  assert.match(cssRule(HaSwitchCard.styles, ".modal-actions .btn.primary"), /color-mix\(in srgb, var\(--primary-color, #03a9f4\) 15%, transparent\)/);
+  assert.match(cssRule(HaSwitchCard.styles, ".modal-actions .btn.primary"), /border-color: color-mix\(in srgb, var\(--primary-color, #03a9f4\) 60%, transparent\)/);
+});
+
+test("charter: no filled button in the confirmation, Cancel and Turn off outlined", () => {
+  const { HaSwitchCard } = loadCard("ha-switch-card.js", ["HaSwitchCard"]);
+  const btn = cssRule(HaSwitchCard.styles, ".modal-actions .btn");
+  assert.match(btn, /background: transparent/);
+  assert.match(btn, /border: 1px solid color-mix\(in srgb, var\(--primary-text-color, #212121\) 18%, transparent\)/);
+  assert.match(btn, /border-radius: 18px/);
+  assert.match(btn, /font-size: 13px; font-weight: 500/);
+  assert.doesNotMatch(cssRule(HaSwitchCard.styles, ".modal-actions .btn.primary"), /background/);
+  assert.match(cssRule(HaSwitchCard.styles, ".tile"), /border-radius: 10px/);
 });
 
 test("power toggle: turning on calls the service at once, without a confirmation", async () => {
