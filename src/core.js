@@ -694,7 +694,7 @@ export class HaSwitchCard extends HTMLElement {
       uptime_entity: u.uptime,
     };
     for (const [k, v] of Object.entries(found)) if (w[k] == null || w[k] === '') this._config[k] = v ?? DEFAULTS[k];
-    this._configKey = JSON.stringify([this._config, [...u.ports], u.temperature, u.unplaced]);
+    this._configKey = JSON.stringify([this._config, [...u.ports], [...u.names], u.temperature, u.unplaced]);
     this._watchedIds = this._watched();
   }
 

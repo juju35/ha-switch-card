@@ -295,3 +295,12 @@ test("editor: the UniFi switch and its options, in both editors; the switch's po
   assert.equal(schema.find((s) => s.name === "watched_ports").selector.select.options.length, 16);
   assert.match(editor._form.computeHelper({ name: "ports" }), /16/);
 });
+
+test("a port renamed in UniFi is renamed on the card at once", () => {
+  const { HaSwitchCard } = loadCard("ha-switch-card.js", NAMES);
+  const { hass } = unifi({ 1: { name: "Desk", speed: 1000 } }, { child: true });
+  const card = show(HaSwitchCard, {}, hass);
+  assert.match(portOf(card, 1).info, /Desk/);
+  card.hass = { ...hass, devices: { ...hass.devices, port1: { ...hass.devices.port1, name: "Office" } } };
+  assert.match(portOf(card, 1).info, /Office/);
+});
