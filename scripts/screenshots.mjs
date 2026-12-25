@@ -191,6 +191,10 @@ const icons = {
   "arrow-up-bold": "M15,20H9V12H4.16L12,4.16L19.84,12H15V20Z",
   "arrow-expand": "M10,21V19H6.41L10.91,14.5L9.5,13.09L5,17.59V14H3V21H10M14.5,10.91L19,6.41V10H21V3H14V5H17.59L13.09,9.5L14.5,10.91Z",
   "arrow-collapse": "M19.5,3.09L15,7.59V4H13V11H20V9H16.41L20.91,4.5L19.5,3.09M4,13V15H7.59L3.09,19.5L4.5,20.91L9,16.41V20H11V13H4Z",
+  "ethernet": "M7,15H9V18H11V15H13V18H15V15H17V18H19V9H15V6H9V9H5V18H7V15M4.38,3H19.63C20.94,3 22,4.06 22,5.38V19.63A2.37,2.37 0 0,1 19.63,22H4.38C3.06,22 2,20.94 2,19.63V5.38C2,4.06 3.06,3 4.38,3Z",
+  "flash": "M7,2V13H10V22L17,10H13L17,2H7Z",
+  "thermometer": "M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V8H11V5A1 1 0 0 1 12 4Z",
+  "lan-disconnect": "M4,1C2.89,1 2,1.89 2,3V7C2,8.11 2.89,9 4,9H1V11H13V9H10C11.11,9 12,8.11 12,7V3C12,1.89 11.11,1 10,1H4M4,3H10V7H4V3M14,13C12.89,13 12,13.89 12,15V19C12,20.11 12.89,21 14,21H11V23H23V21H20C21.11,21 22,20.11 22,19V15C22,13.89 21.11,13 20,13H14M3.88,13.46L2.46,14.88L4.59,17L2.46,19.12L3.88,20.54L6,18.41L8.12,20.54L9.54,19.12L7.41,17L9.54,14.88L8.12,13.46L6,15.59L3.88,13.46M14,15H20V19H14V15Z",
   "power": "M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13"
 };
 
@@ -258,6 +262,28 @@ const offline = { states: { ...states, ...Object.fromEntries([
   state("sensor.office_switch_status", "Offline"),
   state("binary_sensor.office_switch_connectivity", "off", { device_class: "connectivity" }),
 ]) } };
+// A UniFi switch (`device_id`), as its integration describes it: 16 ports, each a child device, found by the card.
+const UNIFI_MAC = "00:00:00:00:01:01";
+const unifiPorts = { 1: [1000, "4.1"], 3: [1000, "6.3"], 5: [100, "5.2"], 7: [1000, null], 9: [2500, null], 11: [0, "0"], 14: [0, null], 15: [1000, null] };
+// The uptime is a boot date in Home Assistant; a fixed duration here, so that the captures do not change every day.
+const unifiEntities = [
+  ["sensor.usw_pro_state", "usw", "device_state", "connected", { device_class: "enum" }],
+  ["sensor.usw_pro_uptime", "usw", undefined, "109530000", { device_class: "uptime" }],
+  ["sensor.usw_pro_temperature", "usw", undefined, "35", { device_class: "temperature", unit_of_measurement: "°C" }],
+  ...Object.entries(unifiPorts).flatMap(([n, [speed, poe]]) => [
+    [`sensor.usw_pro_port_${n}_link_speed`, `port${n}`, "port_link_speed", String(speed), { device_class: "data_rate", unit_of_measurement: "Mbit/s" }],
+    ...(poe ? [[`sensor.usw_pro_port_${n}_poe_power`, `port${n}`, "port_poe_power", poe, { device_class: "power", unit_of_measurement: "W" }]] : []),
+  ]),
+];
+const unifi = {
+  devices: {
+    usw: { id: "usw", name: "USW Pro 16 PoE", identifiers: [], parent_device_id: null },
+    ...Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`port${i + 1}`, { id: `port${i + 1}`, name: `Port ${i + 1}`, identifiers: [["unifi", `port-${UNIFI_MAC}_${i + 1}`]], parent_device_id: "usw" }])),
+  },
+  entities: Object.fromEntries(unifiEntities.map(([entity_id, device_id, translation_key]) => [entity_id, { entity_id, device_id, translation_key, platform: "unifi" }])),
+  states: Object.fromEntries(unifiEntities.map(([id, , , s, attributes]) => state(id, s, attributes))),
+};
+const unifiConfig = { device_id: "usw", port_names: { 1: "AP", 5: "Camera", 9: "NAS" }, watched_ports: [14] };
 // Presses the header's power button as a user would: the card asks for a confirmation first.
 const turnOff = (page) => page.evaluate(() => document.querySelector("ha-switch-card").shadowRoot.querySelector(".pw").click());
 // The mini card's expand button: its expanded view (the full card, without the front panel in the header).
@@ -284,6 +310,10 @@ await render(
     { file: "mini-card-offline-dark", type: "ha-switch-mini-card", theme: "dark", width: 380, config: { ...config, model: "gs308t" }, hass: offline },
     { file: "mini-card-expanded", type: "ha-switch-mini-card", theme: "light", width: 380, config: { ...config, model: "gs308t" }, after: expand },
     { file: "mini-card-expanded-dark", type: "ha-switch-mini-card", theme: "dark", width: 380, config: { ...config, model: "gs308t" }, after: expand },
+    { file: "card-unifi", type: "ha-switch-card", theme: "light", width: 460, config: unifiConfig, hass: unifi },
+    { file: "card-unifi-dark", type: "ha-switch-card", theme: "dark", width: 460, config: unifiConfig, hass: unifi },
+    { file: "mini-card-unifi", type: "ha-switch-mini-card", theme: "light", width: 380, config: unifiConfig, hass: unifi },
+    { file: "mini-card-unifi-dark", type: "ha-switch-mini-card", theme: "dark", width: 380, config: unifiConfig, hass: unifi },
   ],
   { icons, hass, extra: extra + ws }
 );
