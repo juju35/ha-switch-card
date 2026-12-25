@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.18.0 - 2026-12-25
+
+### Features
+- **UniFi switches** (#95): pick the switch with the new `device_id` option (a device selector in the visual editor of both cards) and its ports are found automatically, renamed ones included, whether they are on the switch's device or devices of their own (Home Assistant 2026.12). Its name, state, uptime and temperature are read too.
+- Each UniFi port is colored by its link speed: normal (green), slower than expected (orange), down (red, `watched_ports` only) or empty (grey). `expected_speed` sets the speed expected everywhere (1000 Mbit/s by default) and `expected_speeds` (YAML only) that of some ports. A port at 10 Mbit/s reads *possibly empty* unless something tells it is in use: an empty gateway port may report that speed.
+- PoE power per port and in total, and a tile per port in use (`show_ports: false` removes them). The mini card shows the colors, the ports up and the total PoE power.
+- A hint when the link speed or PoE power sensors are missing, as UniFi Network disables them by default (`show_hints: false` removes it).
+
 ## 1.17.5 - 2026-12-12
 
 ### Fixes

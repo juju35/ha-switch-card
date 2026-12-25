@@ -610,8 +610,8 @@ test("I18N: the editor offers every language of the dictionary, Serbian in both 
 test("I18N: sr is written in Cyrillic and sr-Latn in Latin (acronyms and units aside)", () => {
   const { I18N } = loadCard("ha-switch-card.js", ["I18N"]);
   const flat = (o) => Object.values(o).flatMap((v) => (v && typeof v === "object" ? flat(v) : [String(v)]));
-  // Allowed Latin in sr: acronyms (URL, SNMP) and placeholders. The uptime units are Cyrillic too.
-  const strip = (s) => s.replace(/\{\w+\}|\bURL\b|\bSNMP\b/g, "");
+  // Allowed Latin in sr: acronyms (URL, SNMP, PoE), product names, Mbit/s and placeholders. The uptime units are Cyrillic too.
+  const strip = (s) => s.replace(/\{\w+\}|\bURL\b|\bSNMP\b|\bPoE\b|\bUniFi(?: Network)?\b|\bHome Assistant\b|\bMbit\/s/g, "");
   for (const v of flat(I18N.sr)) assert.doesNotMatch(strip(v), /[A-Za-z]/, `sr: ${v}`);
   for (const v of flat(I18N["sr-Latn"])) assert.doesNotMatch(v, /[\u0400-\u04FF]/, `sr-Latn: ${v}`);
 });

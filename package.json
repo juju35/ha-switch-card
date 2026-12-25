@@ -1,7 +1,7 @@
 {
   "name": "ha-switch-card",
-  "version": "1.17.5",
-  "description": "Custom Lovelace card for Home Assistant displaying a managed network switch (SNMP).",
+  "version": "1.18.0",
+  "description": "Custom Lovelace card for Home Assistant displaying a managed network switch (SNMP or UniFi).",
   "private": true,
   "type": "module",
   "scripts": {
