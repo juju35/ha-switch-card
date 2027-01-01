@@ -1,7 +1,8 @@
 // A switch of SNMP Device (`device_id`): registries and states as juju35/ha-snmp-device makes them.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { loadCard } from "./load.mjs";
+import { source } from "./source.mjs";
 
 const NAMES = ["HaSwitchCard", "HaSwitchMiniCard", "HaSwitchCardEditor", "COLORS", "findSnmp", "snmpRate"];
 const SW = "sw1";
@@ -130,4 +131,67 @@ test("SNMP Device: the editor offers the uplink port, not the UniFi hints", () =
   const schema = fields(snmp(PORTS));
   assert.match(schema, /"uplink_port","selector":\{"number":\{"min":1,"max":8/);
   assert.doesNotMatch(schema, /show_hints|port_pattern/);
+});
+
+test("SNMP Device: the registry is read once, a VLAN without a number included", () => {
+  const { HaSwitchCard } = loadCard("ha-switch-card.js", NAMES);
+  const hass = snmp(PORTS);
+  hass.entities["binary_sensor.vlan"] = { entity_id: "binary_sensor.vlan", device_id: SW, platform: "snmp_device", translation_key: "link", name: "CPU Interface" };
+  hass.states["binary_sensor.vlan"] = { state: "on", attributes: { interface: "CPU Interface" } };
+  let reads = 0;
+  hass.entities = new Proxy(hass.entities, { ownKeys(o) {
+    reads++;
+    return Reflect.ownKeys(o);
+  } });
+  const card = show(HaSwitchCard, {}, hass);
+  const first = reads;
+  for (let i = 0; i < 10; i++) card.hass = { ...hass, states: { ...hass.states, "light.x": { state: String(i), attributes: {} } } };
+  assert.equal(reads, first);
+});
+
+const browser = await import("playwright")
+  .then(({ chromium }) => chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}))
+  .catch((err) => {
+    if (process.env.CI) throw err;
+    return null;
+  });
+after(() => browser?.close());
+
+test("SNMP Device: polls keep the height of the card, and write nothing when it shows the same", { skip: !browser && "no Chromium" }, async () => {
+  for (const tag of ["ha-switch-card", "ha-switch-mini-card"])
+    for (const width of [340, 460, 640]) {
+      const page = await browser.newPage();
+      await page.setContent(`<body style="margin:0"><div id="root" style="width:${width}px"></div></body>`);
+      await page.addScriptTag({ content: source });
+      const out = await page.evaluate(
+        async ({ tag, hass, device_id }) => {
+          const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const el = document.createElement(tag);
+          el.setConfig({ device_id });
+          el.hass = hass;
+          document.getElementById("root").append(el);
+          // The header is measured once more, when the card gets its width
+          for (let i = 0; i < 5; i++) await frame();
+          let writes = 0;
+          new MutationObserver((list) => {
+            writes += list.length;
+          }).observe(el.shadowRoot, { subtree: true, childList: true, attributes: true, characterData: true });
+          const id = "sensor.office_switch_port_1_receive_rate";
+          const poll = async (state) => {
+            el.hass = { ...hass, states: { ...hass.states, [id]: { ...hass.states[id], state } } };
+            await frame();
+            return el.offsetHeight;
+          };
+          const heights = [el.offsetHeight, await poll("1500.01"), await poll("1500.02")];
+          const same = writes;
+          for (const v of ["0", "99.9", "999", "123456", "unavailable"]) heights.push(await poll(v));
+          return { same, changed: writes > same, heights: [...new Set(heights)] };
+        },
+        { tag, hass: snmp(PORTS), device_id: SW },
+      );
+      await page.close();
+      assert.equal(out.same, 0, `${tag} ${width}`);
+      assert.ok(out.changed);
+      assert.equal(out.heights.length, 1, `${tag} ${width}: ${out.heights}`);
+    }
 });

@@ -674,6 +674,7 @@ export class HaSwitchCard extends HTMLElement {
     this._configKey = JSON.stringify(this._config);
     this._watchedIds = this._watched();
     this._key = '';
+    this._html = null;
     this._render();
   }
 
@@ -753,11 +754,11 @@ export class HaSwitchCard extends HTMLElement {
     const text = known && !on ? t.no_link : speed ? mbit(speed) : t.speed_unknown;
     const more = [];
     if (link === 'slow') more.push(t.expected.replace('{speed}', mbit(expected)));
-    const rates = [['↓', e.rxRate], ['↑', e.txRate]].map(([arrow, id]) => [arrow, snmpRate(this._state(id))]).filter(([, v]) => on && v != null);
-    if (rates.length) more.push(rates.map(([arrow, v]) => `${arrow} ${formatRate(v, loc)}`).join(' '));
+    // In the tile, one line per rate whatever its value: a longer one never makes the card taller.
+    const rates = on ? [['↓', e.rxRate], ['↑', e.txRate]].filter(([, id]) => id).map(([arrow, id]) => `${arrow} ${formatRate(snmpRate(this._state(id)) ?? Number.NaN, loc)}`) : [];
     const color = down ? COLORS.grey : { up: COLORS.green, slow: COLORS.orange, down: COLORS.red }[link] || COLORS.grey;
     const alias = String(st?.attributes?.alias || '').trim();
-    return { id: e.link || e.rx || e.tx || '', link, poe: null, alias, text, more: more.join(' · '), info: [text, ...more].join(' · '), color, up: !down && on };
+    return { id: e.link || e.rx || e.tx || '', link, poe: null, alias, text, rates, more: more.join(' · '), info: [text, ...more, ...(rates.length ? [rates.join(' ')] : [])].join(' · '), color, up: !down && on };
   }
 
   // What a UniFi port reports, its color and its words (tooltip and tile).
@@ -1040,11 +1041,15 @@ export class HaSwitchCard extends HTMLElement {
     const c = this._config;
     const uni = this._uni;
     const headerEntity = c.status_entity || c.connectivity_entity || c.switch_entity;
+    const loc = fmtLang(this._hass, c);
     // Attributes the card renders besides `.state`: the traffic unit (_formatTraffic) and the
     // header entity's friendly_name (aria-label). Hash them too, so their changes redraw the card.
+    const portRates = uni?.snmp ? new Set([...uni.ports.values()].flatMap((p) => [p.rxRate, p.txRate])) : null;
+    if (portRates) for (const id of [c.traffic_in_entity, c.traffic_out_entity]) portRates.delete(id);
     const entityKey = (id) => {
       const st = this._state(id);
-      let k = st?.state ?? '';
+      // A port's rate as it is shown: its last decimals change at every poll.
+      let k = portRates?.has(id) ? formatRate(snmpRate(st) ?? Number.NaN, loc) : (st?.state ?? '');
       if (id === c.traffic_in_entity || id === c.traffic_out_entity) k += `\u0000${st?.attributes?.unit_of_measurement ?? ''}`;
       if (uni) k += `\u0000${st?.attributes?.unit_of_measurement ?? ''}`;
       if (uni?.snmp) k += `\u0000${st?.attributes?.speed_mbps ?? ''}\u0000${st?.attributes?.alias ?? ''}`;
@@ -1052,7 +1057,6 @@ export class HaSwitchCard extends HTMLElement {
       return k;
     };
     const lang = getLang(this._hass, c);
-    const loc = fmtLang(this._hass, c);
     const trafficIds = [c.traffic_in_entity, c.traffic_out_entity].filter(Boolean);
     this._nextTick = null;
     const liveRates = trafficIds.map((id) => this._rate(id));
@@ -1177,7 +1181,7 @@ export class HaSwitchCard extends HTMLElement {
           .map(
             (p) => `<div class="tile" data-key="port-${p.n}" style="--c:${p.color}" ${portAttrs(p)}>
              <div class="ic"><ha-icon icon="${p.link === 'down' ? 'mdi:lan-disconnect' : 'mdi:ethernet'}"></ha-icon></div>
-             <div class="txt"><div class="k">${esc(portTitle(t.port, { n: p.n, name: p.name }))}</div><div class="v">${esc(p.text)}</div>${p.more ? `<div class="t">${esc(p.more)}</div>` : ''}</div>
+             <div class="txt"><div class="k">${esc(portTitle(t.port, { n: p.n, name: p.name }))}</div><div class="v">${esc(p.text)}</div>${p.more ? `<div class="t">${esc(p.more)}</div>` : ''}${(p.rates || []).map((r) => `<div class="t rate">${esc(r)}</div>`).join('')}</div>
            </div>`
           )
           .join('');
@@ -1259,9 +1263,13 @@ export class HaSwitchCard extends HTMLElement {
     // The first render writes the HTML; the next ones patch it in place (morph), keeping the nodes, the focus and
     // the power toggle's listener, so a new rate only rewrites its text.
     const patched = !!this.shadowRoot.firstChild;
-    if (patched) morph(this.shadowRoot, html);
-    else this.shadowRoot.innerHTML = html;
-    this._fitPill();
+    // The same again (the last decimals of a sensor): nothing to write, nor to measure.
+    if (!patched || html !== this._html) {
+      if (patched) morph(this.shadowRoot, html);
+      else this.shadowRoot.innerHTML = html;
+      this._html = html;
+      this._fitPill();
+    }
 
     // The focused element was replaced (first render, or its place changed): focus its counterpart, the power toggle
     // included, so keyboard navigation keeps its place.
@@ -1471,6 +1479,7 @@ export class HaSwitchCard extends HTMLElement {
       .tile > :not(.spark) { position: relative; }
       .tile .ic { --mdc-icon-size: 20px; }
       .tile .t { font-size: 11px; color: var(--secondary-text-color); }
+      .tile .rate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       /* 24 h curve of a rate, in the tile's colour, in its own 24 px band under the text, never behind it. */
       .tile:has(> .spark) { padding-bottom: 30px; }
       .spark { position: absolute; inset: auto 0 0; width: 100%; height: 24px; pointer-events: none; }

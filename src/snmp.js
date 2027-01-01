@@ -54,6 +54,7 @@ export const findSnmp = (hass, id) => {
   const interfaceOf = (entityId) => hass.states?.[entityId]?.attributes?.interface;
   const numbered = new Set();
   for (const [n, p] of out.ports) {
+    if (p.link && interfaceOf(p.link) === undefined) out.waiting.push(p.link);
     const own = snmpInterface(interfaceOf(p.link));
     if (own?.[1] === n) numbered.add(own[0]);
   }
@@ -64,7 +65,8 @@ export const findSnmp = (hass, id) => {
     if (!alone) {
       const own = snmpInterface(interfaceOf(entityId));
       if (own && numbered.has(own[0]) && !out.ports.get(own[1])?.link) n = own[1];
-      else if (!own) out.waiting.push(entityId);
+      // Without its state yet; an interface that has no number (a VLAN) is known, and no port: nothing to wait for.
+      else if (interfaceOf(entityId) === undefined) out.waiting.push(entityId);
     }
     if (!n) continue;
     const port = { ...out.ports.get(n), link: entityId };

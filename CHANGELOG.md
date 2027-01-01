@@ -6,6 +6,9 @@
 - **SNMP Device switches** ([ha-snmp-device](https://github.com/juju35/ha-snmp-device)): pick the switch with `device_id` (the device selector in the visual editor of both cards) and there is no entity to name. Its ports are found with their link, speed, alias and rates, and its name, state, uptime, CPU, memory, temperature and PoE power are read too. A Netgear GS308T gets its drawn front panel by itself.
 - `uplink_port`: with SNMP Device, the port whose traffic the card shows.
 
+### Performance
+- The card writes nothing when an update does not change what it shows (the last decimals of a sensor).
+
 ## 1.19.0 - 2027-01-01
 
 ### Features
