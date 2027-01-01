@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.0 - 2027-01-02
+
+### Features
+- **SNMP Device: picking the switch is enough.** The port that leads to the rest of the network is found too, so its traffic shows without `uplink_port`: the port with *uplink* in its name or alias, else the one with the most traffic since the switch started. `uplink_port` still picks another one, and `uplink_port: 0` shows no traffic.
+- With `device_id` (SNMP Device and UniFi), an unset `subtitle` is the maker and the model of the switch, and an unset `url` its own page when the device has one. `show_subtitle: false` hides the subtitle.
+- A new card starts with the switch of SNMP Device or UniFi found in Home Assistant, instead of any `switch` entity.
+
 ## 1.20.1 - 2027-01-02
 
 ### Fixes

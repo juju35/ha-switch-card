@@ -68,7 +68,7 @@ test("SNMP Device: ports, colors, names, status, chips, all from the device", ()
 test("SNMP Device: the uplink port gives the traffic, the options written win", () => {
   const { HaSwitchMiniCard } = loadCard("ha-switch-card.js", NAMES);
   const hass = snmp(PORTS);
-  assert.doesNotMatch(html(show(HaSwitchMiniCard, {}, hass)), /data-entity="sensor\.switch_/);
+  assert.doesNotMatch(html(show(HaSwitchMiniCard, { uplink_port: 0 }, hass)), /data-entity="sensor\.switch_/);
   const card = html(show(HaSwitchMiniCard, { uplink_port: 1 }, hass));
   assert.match(card, /data-entity="sensor\.switch_1_in"/);
   assert.match(card, /data-entity="sensor\.switch_1_out"/);
@@ -129,7 +129,7 @@ test("SNMP Device: the editor offers the uplink port, not the UniFi hints", () =
     return JSON.stringify(ed._schema({ sections: {}, units: {}, port: "Port" }));
   };
   const schema = fields(snmp(PORTS));
-  assert.match(schema, /"uplink_port","selector":\{"number":\{"min":1,"max":8/);
+  assert.match(schema, /"uplink_port","selector":\{"number":\{"min":0,"max":8/);
   assert.doesNotMatch(schema, /show_hints|port_pattern/);
 });
 
@@ -158,7 +158,8 @@ test("SNMP Device: the editor asks for the switch first, and says what it fills"
     }
     assert.equal(picked.says("uptime_entity"), "Default: Office switch Last restart");
     assert.equal(picked.says("model"), "Default: Netgear GS308T (S350)");
-    assert.equal(open({ device_id: SW }).says("traffic_in_entity"), undefined);
+    assert.equal(open({ device_id: SW }).says("uplink_port"), "Default: 1");
+    assert.equal(open({ device_id: SW, uplink_port: 0 }).says("traffic_in_entity"), undefined);
     // Without a switch: the fields of the YAML sensors, and nothing found.
     const plain = open({});
     assert.equal(plain.names.slice(0, 2).join(), "device_id,name");
@@ -169,6 +170,65 @@ test("SNMP Device: the editor asks for the switch first, and says what it fills"
     // A number of its own, picked over the boot time, still has a unit.
     hass.states["sensor.ticks"] = { state: "123456", attributes: {} };
     assert.ok(open({ device_id: SW, uptime_entity: "sensor.ticks" }).names.includes("uptime_unit"));
+  }
+});
+
+test("SNMP Device: nothing to fill but the switch", () => {
+  const { HaSwitchCard } = loadCard("ha-switch-card.js", NAMES);
+  const count = (hass, n, rx, tx, unit = "B") => {
+    for (const [id, v] of [[`sensor.switch_${n}_in`, rx], [`sensor.switch_${n}_out`, tx]]) hass.states[id] = { state: String(v), attributes: { unit_of_measurement: unit } };
+  };
+  const real = (device) => {
+    const hass = snmp(PORTS, { device: { manufacturer: "Netgear", configuration_url: "http://192.0.2.1", ...device } });
+    for (let n = 1; n <= 8; n++) count(hass, n, 0, 0);
+    // The uplink (4) mirrors the others, whatever the unit picked for a sensor.
+    count(hass, 2, 1.06e9, 4.13e9);
+    count(hass, 4, 4.38, 1.14, "GB");
+    return hass;
+  };
+  const card = show(HaSwitchCard, {}, real());
+  assert.equal(card._config.uplink_port, 4);
+  assert.equal(card._config.traffic_in_entity, "sensor.switch_4_in");
+  assert.equal(card._config.subtitle, "Netgear GS308T");
+  assert.match(html(card), /data-url="http:\/\/192\.0\.2\.1"/);
+  // Kept while the card is shown, even if another port gets ahead.
+  const later = real();
+  later.entities = card._hass.entities;
+  later.devices = card._hass.devices;
+  count(later, 2, 9e9, 9e9);
+  card.hass = later;
+  assert.equal(card._config.traffic_in_entity, "sensor.switch_4_in");
+  // Counters that come after the card is drawn.
+  const idle = real();
+  for (const n of [2, 4]) count(idle, n, "unavailable", "unavailable");
+  const waiting = show(HaSwitchCard, {}, idle);
+  assert.ok(!waiting._config.traffic_in_entity);
+  waiting.hass = { ...idle, states: real().states };
+  assert.equal(waiting._config.traffic_in_entity, "sensor.switch_4_in");
+  // The port named so on the switch wins over the counters.
+  const named = real();
+  named.states["binary_sensor.office_switch_port_6"].attributes.alias = "Uplink to box";
+  assert.equal(show(HaSwitchCard, {}, named)._config.uplink_port, 6);
+  // What is written wins, 0 shows no traffic.
+  const own = show(HaSwitchCard, { uplink_port: 0, subtitle: "Attic", url: "http://switch.local" }, real());
+  assert.ok(!own._config.traffic_in_entity);
+  assert.equal(own._config.subtitle, "Attic");
+  assert.equal(own._config.url, "http://switch.local");
+  // No link that could not be opened, no subtitle out of a whole description, no maker twice.
+  const odd = show(HaSwitchCard, {}, real({ configuration_url: "javascript:alert(1)", model: "Linux box 6.1.0 #1 SMP PREEMPT Debian 6.1.99-1 x86_64" }));
+  assert.ok(!odd._config.url && !odd._config.subtitle);
+  assert.equal(show(HaSwitchCard, {}, real({ model: "Netgear GS308T" }))._config.subtitle, "Netgear GS308T");
+});
+
+test("a new card starts with the switch Home Assistant has, else as before", () => {
+  const { HaSwitchCard, HaSwitchMiniCard } = loadCard("ha-switch-card.js", NAMES);
+  for (const Card of [HaSwitchCard, HaSwitchMiniCard]) {
+    const hass = snmp(PORTS);
+    // A printer read over SNMP has one interface: not a switch.
+    hass.devices.printer = { id: "printer", name: "Printer" };
+    hass.entities = { "binary_sensor.eth0": { entity_id: "binary_sensor.eth0", device_id: "printer", platform: "snmp_device", translation_key: "link", name: "eth0" }, ...hass.entities };
+    assert.equal(JSON.stringify(Card.getStubConfig(hass)), JSON.stringify({ device_id: SW }));
+    assert.equal(Card.getStubConfig({ states: { "switch.lab": {} } }).switch_entity, "switch.lab");
   }
 });
 
