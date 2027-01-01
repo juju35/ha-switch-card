@@ -133,9 +133,9 @@ url: http://switch.local
 ```yaml
 type: custom:ha-switch-card
 device_id: 0123456789abcdef0123456789abcdef # picked by name in the visual editor
-uplink_port: 1 # the port whose traffic is shown
-watched_ports: [1, 3]
 ```
+
+That is all it needs: the rest is read from the switch. To add, if you want them: `switch_entity` (the plug that powers it), `watched_ports` (red when down) and `uplink_port` (when the port found is not the right one).
 
 ### UniFi switch
 
@@ -172,8 +172,8 @@ expected_speeds: # YAML only
 | `ports` | `8` | Number of ports |
 | `port_names` | – | Names of the ports, in port order (`[NAS, Box, '', AP]`, an empty name keeps the number) or as a map (`{1: NAS, 5: AP}`): shown under the drawn port (7 characters, the rest in its tooltip). The visual editor edits them as the list, and saves a map as that list |
 | `watched_ports` | – | Ports whose loss of link is an alarm: red when down. Any other port without link is grey (nothing plugged in) |
-| `device_id` | – | Switch of SNMP Device, or UniFi switch (or gateway): its ports are found automatically, and `name`, `ports`, `status_entity` (UniFi), `connectivity_entity` (SNMP Device) and `uptime_entity` are filled when unset, as is `model` for a Netgear GS308T. `port_pattern` and `port_on_state` are then ignored. Both cards |
-| `uplink_port` | – | SNMP Device: port whose traffic the card shows, usually the one that leads to the router; fills `traffic_in_entity` and `traffic_out_entity` when unset. Both cards |
+| `device_id` | – | Switch of SNMP Device, or UniFi switch (or gateway): its ports are found automatically, and `name`, `ports`, `status_entity` (UniFi), `connectivity_entity` (SNMP Device) and `uptime_entity` are filled when unset, as are `subtitle` (maker and model), `url` (when the device has a page of its own), `uplink_port` (SNMP Device) and `model` for a Netgear GS308T. A new card starts with the switch found in Home Assistant. `port_pattern` and `port_on_state` are then ignored. Both cards |
+| `uplink_port` | found | SNMP Device: port whose traffic the card shows, usually the one that leads to the router; fills `traffic_in_entity` and `traffic_out_entity` when unset. Unset: the port with *uplink* in its name or in its alias on the switch, else the one with the most traffic since the switch started. `0` shows no traffic. Both cards |
 | `expected_speed` | `1000` | With `device_id`: link speed expected on every port, in Mbit/s; a slower link is orange. `0` never marks a link as slow. Both cards |
 | `expected_speeds` | – | With `device_id`, *YAML only*: speed expected on some ports (`{5: 100, 9: 2500}`), instead of `expected_speed`. Both cards |
 | `show_ports` | `true` | With `device_id`: a tile per port in use (speed, expected speed when slower, rates or PoE power), on the full card and the mini card expanded |

@@ -24,13 +24,57 @@ export const DEFAULTS = {
   port_bottom: 39,
 };
 
+// The port that leads to the rest of the network: the one named so on the switch, else the one with the most traffic since
+// the switch started, as the traffic of all the others goes through it. Null until a port has counted some.
+export const findUplink = (hass, u) => {
+  const bytes = (id) => {
+    const st = hass?.states?.[id];
+    return (parseFloat(st?.state) || 0) * (BYTE_UNITS[st?.attributes?.unit_of_measurement] ?? 0);
+  };
+  let best = null;
+  let most = 0;
+  for (const [n, p] of [...u.ports].sort(([a], [b]) => a - b)) {
+    if (/\buplink\b/i.test(`${u.names.get(n) || ''} ${hass?.states?.[p.link]?.attributes?.alias || ''}`)) return n;
+    const total = bytes(p.rx) + bytes(p.tx);
+    if (total > most) [best, most] = [n, total];
+  }
+  return best;
+};
+
+// "Netgear GS308T". Some devices give a whole description as their model: too long for a subtitle.
+const deviceModel = (dev) => {
+  const model = dev?.model || '';
+  const maker = dev?.manufacturer || '';
+  const text = model.toLowerCase().startsWith(maker.toLowerCase()) ? model : `${maker} ${model}`.trim();
+  return model && text.length <= 40 ? text : null;
+};
+
+// The switch a new card starts with: the device of SNMP Device or UniFi with the most ports, if there is one.
+export const firstSwitch = (hass) => {
+  const ids = new Set();
+  // The clients of a UniFi network are devices of the integration too: only its own.
+  for (const e of Object.values(hass?.entities || {}))
+    if (e.device_id && (e.platform === 'snmp_device' || (e.platform === 'unifi' && hass.devices?.[e.device_id]?.manufacturer === 'Ubiquiti Networks'))) ids.add(e.device_id);
+  let best = null;
+  let most = 1;
+  for (const id of ids) {
+    const { ports } = findSwitch(hass, id);
+    if (ports.size > most) [best, most] = [id, ports.size];
+  }
+  return best;
+};
+
 // The options that the switch `u` of `device_id` (findSwitch) fills when they are left unset, in the card and in what the
 // editor says of them. Its uptime is known by its state's device class when its key does not tell it.
 const UPTIME_CLASSES = ['uptime', 'timestamp'];
 export const deviceOptions = (hass, u, uplinkPort) => {
-  const uplink = u.snmp ? u.ports.get(Number(uplinkPort)) : null;
+  const port = !u.snmp ? null : uplinkPort == null || uplinkPort === '' ? (u.uplink ??= findUplink(hass, u)) : Number(uplinkPort);
+  const uplink = u.ports.get(port);
   return {
     name: u.dev?.name_by_user || u.dev?.name,
+    subtitle: deviceModel(u.dev),
+    url: isSafeUrl(u.dev?.configuration_url) ? u.dev.configuration_url : null,
+    uplink_port: port,
     ports: u.ports.size ? Math.max(...u.ports.keys()) : null,
     status_entity: u.state,
     uptime_entity: u.uptime || ownEntity(hass, u.own, UPTIME_CLASSES),
@@ -667,6 +711,8 @@ export class HaSwitchCard extends HTMLElement {
   }
 
   static getStubConfig(hass) {
+    const device_id = firstSwitch(hass);
+    if (device_id) return { device_id };
     const sw = Object.keys(hass?.states || {}).find((e) => e.startsWith('switch.'));
     return { name: 'Switch', ...(sw ? { switch_entity: sw } : {}) };
   }
@@ -717,8 +763,13 @@ export class HaSwitchCard extends HTMLElement {
       u[key] = ownEntity(this._hass, u.own, classes);
       if (u[key]) changed = true;
     }
-    if (!changed) return;
     const w = this._written;
+    // By the counters of the ports, likewise; then kept, not to change port while the card is shown.
+    if (u.snmp && !u.uplink && (w.uplink_port == null || w.uplink_port === '')) {
+      u.uplink = findUplink(this._hass, u);
+      if (u.uplink) changed = true;
+    }
+    if (!changed) return;
     this._kept = null;
     for (const [k, v] of Object.entries(deviceOptions(this._hass, u, w.uplink_port))) if (w[k] == null || w[k] === '') this._config[k] = v ?? DEFAULTS[k];
     this._configKey = JSON.stringify([this._config, [...u.ports], [...u.names], u.temperature, u.unplaced]);
@@ -1890,7 +1941,7 @@ export class HaSwitchCardEditor extends HTMLElement {
       // First, as it fills most of the others. UniFi Network's own devices (switches, gateways, access points), not the
       // network's clients; those of SNMP Device.
       { name: 'device_id', selector: { device: { filter: [{ integration: 'unifi', manufacturer: 'Ubiquiti Networks' }, { integration: 'snmp_device' }] } } },
-      ...(device?.snmp ? [{ name: 'uplink_port', selector: { number: { min: 1, max: count, mode: 'box' } } }] : []),
+      ...(device?.snmp ? [{ name: 'uplink_port', selector: { number: { min: 0, max: count, mode: 'box' } } }] : []),
       { name: 'name', selector: { text: {} } },
       { name: 'subtitle', selector: { text: {} } },
       { name: 'icon', selector: { icon: {} } },
