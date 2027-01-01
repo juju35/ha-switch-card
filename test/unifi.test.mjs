@@ -282,11 +282,12 @@ test("editor: the UniFi switch and its options, in both editors; the switch's po
     const editor = new HaSwitchCardEditor();
     editor.setConfig({ type: "custom:ha-switch-card", ...config });
     editor.hass = unifi(PORTS).hass;
-    return { editor, schema: editor._form.schema.find((s) => s.name === "ports_section").schema };
+    return { editor, first: editor._form.schema[0], schema: editor._form.schema.find((s) => s.name === "ports_section").schema };
   };
   const names = (s) => s.map((f) => f.name);
-  const plain = fields({}).schema;
-  assert.equal(JSON.stringify(plain[0].selector), JSON.stringify({ device: { filter: [{ integration: "unifi", manufacturer: "Ubiquiti Networks" }, { integration: "snmp_device" }] } }));
+  const { first, schema: plain } = fields({});
+  assert.equal(first.name, "device_id");
+  assert.equal(JSON.stringify(first.selector), JSON.stringify({ device: { filter: [{ integration: "unifi", manufacturer: "Ubiquiti Networks" }, { integration: "snmp_device" }] } }));
   assert.ok(names(plain).includes("port_pattern"));
   assert.ok(!names(plain).includes("expected_speed"));
   const { editor, schema } = fields({ device_id: SW });

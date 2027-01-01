@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.20.1 - 2027-01-02
+
+### Fixes
+- Visual editor: the switch of SNMP Device or UniFi (`device_id`) is the first field, no longer inside the folded *Ports* section, with its uplink port next to it.
+- Visual editor: once the switch is picked, a field left empty says what the card found for it (uptime, connectivity, traffic, model…) instead of looking unset.
+- Visual editor: the uptime unit is no longer asked for a sensor that gives a boot time, which has no unit; the default model and unit read as in their lists.
+
 ## 1.20.0 - 2027-01-01
 
 ### Features

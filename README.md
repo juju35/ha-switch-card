@@ -107,7 +107,7 @@ Or manually:
 
 ### Visual editor
 
-Edit a dashboard, click **Add card** and search for **Network switch card**. Every option below is available in the editor (except those marked *YAML only*), grouped by entities, ports, status and appearance.
+Edit a dashboard, click **Add card** and search for **Network switch card**. Every option below is available in the editor (except those marked *YAML only*), grouped by entities, ports, status and appearance. Pick the switch first when it is one of SNMP Device or UniFi: each field left empty then says under it what the card found on the switch.
 
 ### Full options
 
