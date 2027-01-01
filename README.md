@@ -212,7 +212,7 @@ Tapping any chip, tile or port opens its more-info dialog.
 
 ## How it works
 
-Ports are read from `port_pattern` with `{n}` replaced by the port number, and drawn green when their state equals `port_on_state`. While the switch is down (turned off, or its status / connectivity offline or unavailable) every port is drawn off (grey), whatever its sensor still reports. A port without link is grey (nothing plugged in), or red when it is one of the `watched_ports`; a missing, `unavailable` or `unknown` entity is grey too (so a failed SNMP poll does not show every port as down).
+Ports are read from `port_pattern` with `{n}` replaced by the port number, and drawn green when their state equals `port_on_state`. While the switch is down (turned off, or its status / connectivity offline or unavailable) every port is drawn off (grey), whatever its sensor still reports, and with `device_id` the tiles and the readings shown until then stay, without a value, so that the dashboard does not move. A port without link is grey (nothing plugged in), or red when it is one of the `watched_ports`; a missing, `unavailable` or `unknown` entity is grey too (so a failed SNMP poll does not show every port as down).
 
 With a switch of SNMP Device (`device_id`), the link of each port is known by itself: green with a link, orange under its expected speed, red without a link on one of the `watched_ports`, grey on another. A port is named by `port_names`, else by the name you gave its entity in Home Assistant, else by its alias on the switch. Interfaces that are not ports (VLANs, aggregates) are left out; a device whose interfaces have no port number (`eth0`, `wan`…) has them drawn in order, by name.
 

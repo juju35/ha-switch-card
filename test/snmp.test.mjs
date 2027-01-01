@@ -195,3 +195,56 @@ test("SNMP Device: polls keep the height of the card, and write nothing when it 
       assert.equal(out.heights.length, 1, `${tag} ${width}: ${out.heights}`);
     }
 });
+
+test("SNMP Device: a switch that stops answering keeps its height and the scroll, whatever comes first", { skip: !browser && "no Chromium" }, async () => {
+  for (const tag of ["ha-switch-card", "ha-switch-mini-card"])
+    for (const width of [340, 460, 640]) {
+      const page = await browser.newPage({ viewport: { width: 800, height: 120 } });
+      await page.setContent(`<body style="margin:0"><div id="root" style="width:${width}px"></div></body>`);
+      await page.addScriptTag({ content: source });
+      const out = await page.evaluate(
+        async ({ tag, hass, device_id }) => {
+          // The browser's scroll anchoring would hide the jump
+          document.scrollingElement.style.overflowAnchor = "none";
+          const settled = async () => {
+            for (let i = 0; i < 6; i++) await new Promise((done) => requestAnimationFrame(done));
+            return `${el.offsetHeight} ${window.scrollY}`;
+          };
+          const el = document.createElement(tag);
+          el.setConfig({ device_id, uplink_port: 1, watched_ports: [4] });
+          el.hass = hass;
+          document.getElementById("root").append(el);
+          await settled();
+          window.scrollTo(0, 1e6);
+          const seen = [await settled()];
+          const states = { ...hass.states };
+          const send = async (lost, state) => {
+            for (const id of Object.keys(states).filter(lost)) states[id] = { ...states[id], state, attributes: { device_class: states[id].attributes.device_class, unit_of_measurement: states[id].attributes.unit_of_measurement } };
+            el.hass = { ...hass, states: { ...states } };
+            seen.push(await settled());
+          };
+          await send((id) => /port_\d$/.test(id), "unavailable");
+          await send((id) => id.startsWith("sensor."), "unavailable");
+          await send((id) => id.endsWith("_online"), "off");
+          const text = el.shadowRoot.textContent;
+          el.hass = hass;
+          seen.push(await settled());
+          return { seen: [...new Set(seen)], text };
+        },
+        { tag, hass: snmp(PORTS), device_id: SW },
+      );
+      await page.close();
+      assert.equal(out.seen.length, 1, `${tag} ${width}: ${out.seen}`);
+      if (tag === "ha-switch-card") assert.match(out.text, /PoE —/);
+    }
+});
+
+test("SNMP Device: a port unplugged leaves the tiles, a switch never seen up has none", () => {
+  const { HaSwitchCard } = loadCard("ha-switch-card.js", NAMES);
+  const tiles = (card) => [...html(card).matchAll(/data-key="port-(\d+)"/g)].map((m) => Number(m[1]));
+  const card = show(HaSwitchCard, {}, snmp(PORTS));
+  assert.deepEqual(tiles(card), [1, 3, 5]);
+  card.hass = snmp({ ...PORTS, 3: {} });
+  assert.deepEqual(tiles(card), [1, 5]);
+  assert.deepEqual(tiles(show(HaSwitchCard, {}, snmp(PORTS, { online: "off" }))), []);
+});

@@ -668,6 +668,7 @@ export class HaSwitchCard extends HTMLElement {
     // `device_id`: the options as written, to which each discovery adds what it found (_applyDevice).
     this._written = { ...config };
     this._uni = null;
+    this._kept = null;
     this._uniFrom = null;
     // The config part of the render key and the watched entities only change here,
     // not on every `set hass`: cache them instead of rebuilding them at each state change.
@@ -701,6 +702,7 @@ export class HaSwitchCard extends HTMLElement {
     if (!changed) return;
     const w = this._written;
     const uplink = u.snmp ? u.ports.get(Number(w.uplink_port)) : null;
+    this._kept = null;
     const found = {
       name: u.dev?.name_by_user || u.dev?.name,
       ports: u.ports.size ? Math.max(...u.ports.keys()) : null,
@@ -1168,20 +1170,40 @@ export class HaSwitchCard extends HTMLElement {
       if (powers.length && !uniDown) poeText = `${partial ? '≥ ' : ''}${fmtNumMax(powers.reduce((a, b) => a + b, 0), 1, loc)} W`;
       const total = uni.snmp ? poePower(this._state(uni.poe)) : null;
       if (total != null && !uniDown) poeText = `${fmtNumMax(total, 1, loc)} W`;
+      // A switch that no longer answers keeps what was shown, without its values: a card that gets shorter makes the
+      // dashboard scroll up.
+      // One by one: Home Assistant may tell that the ports are unavailable just before it tells that the switch is.
+      this._kept ??= { tiles: new Map(), chips: new Set(), poe: false };
+      const kept = this._kept;
+      if (poeText) kept.poe = true;
+      else if (kept.poe) poeText = '—';
+      const reading = (id, icon, text) => {
+        if (text != null) kept.chips.add(id);
+        if (text != null || kept.chips.has(id)) chips.push(this._chip(id, icon, COLORS.neutral, text ?? '—'));
+      };
       for (const [id, icon] of [[uni.cpu, 'mdi:cpu-64-bit'], [uni.memory, 'mdi:memory']]) {
         const v = parseFloat(this._state(id)?.state);
-        if (Number.isFinite(v)) chips.push(this._chip(id, icon, COLORS.neutral, `${fmtNumMax(v, 0, loc)} %`));
+        reading(id, icon, Number.isFinite(v) ? `${fmtNumMax(v, 0, loc)} %` : null);
       }
       if (poeText) chips.push(this._chip(uni.snmp ? uni.poe : '', 'mdi:flash', COLORS.neutral, `PoE ${poeText}`));
       const temp = this._state(uni.temperature);
-      if (temp && !isUnavailable(temp)) chips.push(this._chip(uni.temperature, 'mdi:thermometer', COLORS.neutral, this._formatTraffic(temp)));
-      if (c.show_ports !== false && !uniDown)
-        portTiles = portInfo
-          .filter((p) => p.up || p.link === 'down' || p.poe > 0)
+      reading(uni.temperature, 'mdi:thermometer', temp && !isUnavailable(temp) ? this._formatTraffic(temp) : null);
+      const tiles = [];
+      for (const p of portInfo) {
+        const before = kept.tiles.get(p.n);
+        if (uniDown || (p.link === 'unknown' && !(p.poe > 0))) {
+          if (before) tiles.push({ ...before, color: COLORS.grey, text: '—', rates: before.rates?.map((r) => `${r[0]} —`), gone: true });
+        } else if (p.up || p.link === 'down' || p.poe > 0) {
+          kept.tiles.set(p.n, p);
+          tiles.push(p);
+        } else kept.tiles.delete(p.n);
+      }
+      if (c.show_ports !== false)
+        portTiles = tiles
           .map(
             (p) => `<div class="tile" data-key="port-${p.n}" style="--c:${p.color}" ${portAttrs(p)}>
              <div class="ic"><ha-icon icon="${p.link === 'down' ? 'mdi:lan-disconnect' : 'mdi:ethernet'}"></ha-icon></div>
-             <div class="txt"><div class="k">${esc(portTitle(t.port, { n: p.n, name: p.name }))}</div><div class="v">${esc(p.text)}</div>${p.more ? `<div class="t">${esc(p.more)}</div>` : ''}${(p.rates || []).map((r) => `<div class="t rate">${esc(r)}</div>`).join('')}</div>
+             <div class="txt"><div class="k">${esc(portTitle(t.port, { n: p.n, name: p.name }))}</div><div class="v">${esc(p.text)}</div>${p.more ? `<div class="t${p.gone ? ' gone' : ''}">${esc(p.more)}</div>` : ''}${(p.rates || []).map((r) => `<div class="t rate">${esc(r)}</div>`).join('')}</div>
            </div>`
           )
           .join('');
@@ -1196,7 +1218,7 @@ export class HaSwitchCard extends HTMLElement {
     const total = (id) => {
       const st = this._state(id);
       const f = this._byteFactor(st);
-      return f && Number.isFinite(parseFloat(st.state)) ? `${t.total} ${formatBytes(parseFloat(st.state) * f, loc)}` : '';
+      return f ? `${t.total} ${formatBytes(parseFloat(st.state) * f, loc)}` : '';
     };
     const tile = (id, icon, color, label) =>
       id
@@ -1479,6 +1501,7 @@ export class HaSwitchCard extends HTMLElement {
       .tile > :not(.spark) { position: relative; }
       .tile .ic { --mdc-icon-size: 20px; }
       .tile .t { font-size: 11px; color: var(--secondary-text-color); }
+      .tile .gone { visibility: hidden; }
       .tile .rate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       /* 24 h curve of a rate, in the tile's colour, in its own 24 px band under the text, never behind it. */
       .tile:has(> .spark) { padding-bottom: 30px; }
