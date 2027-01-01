@@ -135,7 +135,8 @@ test("SNMP Device: the editor offers the uplink port, not the UniFi hints", () =
 
 test("SNMP Device: the editor asks for the switch first, and says what it fills", () => {
   const { HaSwitchCard, HaSwitchCardEditor, HaSwitchMiniCardEditor, I18N } = loadCard("ha-switch-card.js", [...NAMES, "HaSwitchMiniCardEditor", "I18N"]);
-  const hass = snmp(PORTS, { device: { model: "GS308T" } });
+  const hass = snmp(PORTS);
+  hass.states["sensor.office_switch_last_restart"].attributes.friendly_name = "Office switch Last restart";
   const flat = (schema) => schema.flatMap((f) => [f.name, ...(f.schema ? flat(f.schema) : [])]);
   for (const Editor of [HaSwitchCardEditor, HaSwitchMiniCardEditor]) {
     const open = (config) => {
@@ -145,7 +146,7 @@ test("SNMP Device: the editor asks for the switch first, and says what it fills"
       return { names: flat(editor._form.schema), says: (name) => editor._form.computeHelper({ name }) };
     };
     const picked = open({ device_id: SW, uplink_port: 1 });
-    assert.deepEqual(picked.names.slice(0, 3), ["device_id", "uplink_port", "name"]);
+    assert.equal(picked.names.slice(0, 3).join(), "device_id,uplink_port,name");
     assert.equal(new Set(picked.names.filter(Boolean)).size, picked.names.filter(Boolean).length);
     assert.ok(!picked.names.includes("uptime_unit"));
     // The same as the card uses.
@@ -155,11 +156,12 @@ test("SNMP Device: the editor asks for the switch first, and says what it fills"
       assert.ok(id, key);
       assert.equal(picked.says(key), `Default: ${hass.states[id]?.attributes?.friendly_name || id}`);
     }
+    assert.equal(picked.says("uptime_entity"), "Default: Office switch Last restart");
     assert.equal(picked.says("model"), "Default: Netgear GS308T (S350)");
     assert.equal(open({ device_id: SW }).says("traffic_in_entity"), undefined);
     // Without a switch: the fields of the YAML sensors, and nothing found.
     const plain = open({});
-    assert.deepEqual(plain.names.slice(0, 2), ["device_id", "name"]);
+    assert.equal(plain.names.slice(0, 2).join(), "device_id,name");
     for (const f of ["port_pattern", "port_on_state", "uptime_unit"]) assert.ok(plain.names.includes(f), f);
     assert.equal(plain.says("uptime_entity"), undefined);
     assert.equal(plain.says("model"), `Default: ${I18N.en.generic}`);
