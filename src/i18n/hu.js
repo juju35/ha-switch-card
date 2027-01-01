@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Alcím megjelenítése',
     zoom: 'Részletek gomb',
     confirm_off: 'Megerősítés kikapcsolás előtt',
+    animations: 'Animációk',
     illustration: 'Illusztrált fejléc',
     illustration_theme: 'Az illusztráció témája',
     device_id: 'UniFi switch (a portjait automatikusan megtalálja)',

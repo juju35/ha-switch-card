@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Ondertitel tonen',
     zoom: 'Detailknop',
     confirm_off: 'Bevestigen voor uitschakelen',
+    animations: 'Animaties',
     illustration: 'Geïllustreerde koptekst',
     illustration_theme: 'Thema van de illustratie',
     device_id: 'UniFi-switch (poorten worden automatisch gevonden)',

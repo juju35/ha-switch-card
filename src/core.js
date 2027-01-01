@@ -1731,7 +1731,7 @@ export class HaSwitchMiniCard extends HaSwitchCard {
 /* Visual editor                                                       */
 /* ------------------------------------------------------------------ */
 // Editor toggles whose default is on, and that default.
-export const EDITOR_TOGGLES = { show_title: true, show_subtitle: true, show_history: true, zoom: true, confirm_off: true, illustration: true, show_ports: true, show_hints: true };
+export const EDITOR_TOGGLES = { show_title: true, show_subtitle: true, show_history: true, zoom: true, confirm_off: true, illustration: true, animations: true, show_ports: true, show_hints: true };
 
 // Config → form data: `port_names` as a map ({ 3: NAS }) becomes the list in port order the text fields edit
 // (an empty name keeps the number), and `watched_ports` (numbers, or "1, 3, 8") the strings of the port select.
@@ -1876,6 +1876,7 @@ export class HaSwitchCardEditor extends HTMLElement {
             },
           },
           { name: 'illustration', selector: { boolean: {} } },
+          { name: 'animations', selector: { boolean: {} } },
           {
             name: 'illustration_theme',
             selector: { select: { mode: 'dropdown', options: ['auto', 'day', 'night'].map((v) => ({ value: v, label: t[`theme_${v}`] })) } },

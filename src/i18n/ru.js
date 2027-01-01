@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Показывать подзаголовок',
     zoom: 'Кнопка подробностей',
     confirm_off: 'Подтверждать выключение',
+    animations: 'Анимации',
     illustration: 'Иллюстрированный заголовок',
     illustration_theme: 'Тема иллюстрации',
     device_id: 'Коммутатор UniFi (порты определяются автоматически)',

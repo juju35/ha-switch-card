@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Покажи подзаглавие',
     zoom: 'Бутон за подробности',
     confirm_off: 'Потвърждение преди изключване',
+    animations: 'Анимации',
     illustration: 'Илюстрирана заглавна част',
     illustration_theme: 'Тема на илюстрацията',
     device_id: 'UniFi суич (портовете му се откриват автоматично)',

@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Zobrazit podtitul',
     zoom: 'Tlačítko podrobností',
     confirm_off: 'Potvrdit před vypnutím',
+    animations: 'Animace',
     illustration: 'Ilustrované záhlaví',
     illustration_theme: 'Motiv ilustrace',
     device_id: 'Přepínač UniFi (porty se najdou automaticky)',

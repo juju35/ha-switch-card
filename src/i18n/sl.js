@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Prikaži podnaslov',
     zoom: 'Gumb za podrobnosti',
     confirm_off: 'Potrdi pred izklopom',
+    animations: 'Animacije',
     illustration: 'Ilustrirana glava',
     illustration_theme: 'Tema ilustracije',
     device_id: 'Stikalo UniFi (vrata se najdejo samodejno)',
