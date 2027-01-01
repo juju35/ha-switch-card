@@ -192,6 +192,8 @@ const icons = {
   "arrow-expand": "M10,21V19H6.41L10.91,14.5L9.5,13.09L5,17.59V14H3V21H10M14.5,10.91L19,6.41V10H21V3H14V5H17.59L13.09,9.5L14.5,10.91Z",
   "arrow-collapse": "M19.5,3.09L15,7.59V4H13V11H20V9H16.41L20.91,4.5L19.5,3.09M4,13V15H7.59L3.09,19.5L4.5,20.91L9,16.41V20H11V13H4Z",
   "ethernet": "M7,15H9V18H11V15H13V18H15V15H17V18H19V9H15V6H9V9H5V18H7V15M4.38,3H19.63C20.94,3 22,4.06 22,5.38V19.63A2.37,2.37 0 0,1 19.63,22H4.38C3.06,22 2,20.94 2,19.63V5.38C2,4.06 3.06,3 4.38,3Z",
+  "cpu-64-bit": "M9,3V5H7A2,2 0 0,0 5,7V9H3V11H5V13H3V15H5V17A2,2 0 0,0 7,19H9V21H11V19H13V21H15V19H17A2,2 0 0,0 19,17V15H21V13H19V11H21V9H19V7A2,2 0 0,0 17,5H15V3H13V5H11V3M8,9H11.5V10.5H8.5V11.25H10.5A1,1 0 0,1 11.5,12.25V14A1,1 0 0,1 10.5,15H8A1,1 0 0,1 7,14V10A1,1 0 0,1 8,9M12.5,9H14V11H15.5V9H17V15H15.5V12.5H12.5M8.5,12.75V13.5H10V12.75",
+  "memory": "M17,17H7V7H17M21,11V9H19V7C19,5.89 18.1,5 17,5H15V3H13V5H11V3H9V5H7C5.89,5 5,5.89 5,7V9H3V11H5V13H3V15H5V17A2,2 0 0,0 7,19H9V21H11V19H13V21H15V19H17A2,2 0 0,0 19,17V15H21V13H19V11M13,13H11V11H13M15,9H9V15H15V9Z",
   "flash": "M7,2V13H10V22L17,10H13L17,2H7Z",
   "thermometer": "M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V8H11V5A1 1 0 0 1 12 4Z",
   "lan-disconnect": "M4,1C2.89,1 2,1.89 2,3V7C2,8.11 2.89,9 4,9H1V11H13V9H10C11.11,9 12,8.11 12,7V3C12,1.89 11.11,1 10,1H4M4,3H10V7H4V3M14,13C12.89,13 12,13.89 12,15V19C12,20.11 12.89,21 14,21H11V23H23V21H20C21.11,21 22,20.11 22,19V15C22,13.89 21.11,13 20,13H14M3.88,13.46L2.46,14.88L4.59,17L2.46,19.12L3.88,20.54L6,18.41L8.12,20.54L9.54,19.12L7.41,17L9.54,14.88L8.12,13.46L6,15.59L3.88,13.46M14,15H20V19H14V15Z",
@@ -283,6 +285,29 @@ const unifi = {
   entities: Object.fromEntries(unifiEntities.map(([entity_id, device_id, translation_key]) => [entity_id, { entity_id, device_id, translation_key, platform: "unifi" }])),
   states: Object.fromEntries(unifiEntities.map(([id, , , s, attributes]) => state(id, s, attributes))),
 };
+// A switch of SNMP Device (`device_id`), as its integration describes it: 8 ports on the switch's own device.
+const snmpPorts = { 1: [1000, null, 1840, 312], 2: [1000, "NAS", 912, 1610], 3: [100, "Printer", 0.4, 1.2], 5: [1000, null, 42, 118], 8: [1000, "AP", 64, 388] };
+const snmpEntities = [
+  ["binary_sensor.lab_switch_online", "online", "Online", "on", { device_class: "connectivity" }],
+  ["sensor.lab_switch_last_restart", "last_restart", "Last restart", "109530000", {}],
+  ["sensor.lab_switch_cpu_usage", "cpu", "CPU usage", "14", { unit_of_measurement: "%" }],
+  ["sensor.lab_switch_memory_usage", "memory", "Memory usage", "46", { unit_of_measurement: "%" }],
+  ["sensor.lab_switch_temperature", undefined, "Temperature", "41", { device_class: "temperature", unit_of_measurement: "°C" }],
+  ...Array.from({ length: 8 }, (_, i) => i + 1).flatMap((n) => {
+    const [speed, alias, rx, tx] = snmpPorts[n] || [];
+    const rate = (key, name, v) => [`sensor.lab_switch_port_${n}_${name}_rate`, `${key}_rate`, `Port ${n} ${name} rate`, String(v), { device_class: "data_rate", unit_of_measurement: "kB/s" }];
+    return [
+      [`binary_sensor.lab_switch_port_${n}`, "link", `Port ${n}`, speed ? "on" : "off", { device_class: "connectivity", interface: `g${n}`, alias: alias ?? null, enabled: true, speed_mbps: speed ?? null }],
+      ...(speed ? [rate("received", "receive", rx), rate("sent", "send", tx)] : []),
+    ];
+  }),
+];
+const snmp = {
+  devices: { lab: { id: "lab", name: "Lab switch", manufacturer: "Netgear", model: "GS308T" } },
+  entities: Object.fromEntries(snmpEntities.map(([entity_id, translation_key, name]) => [entity_id, { entity_id, device_id: "lab", translation_key, name, platform: "snmp_device" }])),
+  states: Object.fromEntries(snmpEntities.map(([id, , , s, attributes]) => state(id, s, attributes))),
+};
+const snmpConfig = { device_id: "lab", uplink_port: 1, watched_ports: [6] };
 const unifiConfig = { device_id: "usw", port_names: { 1: "AP", 5: "Camera", 9: "NAS" }, watched_ports: [14] };
 // Presses the header's power button as a user would: the card asks for a confirmation first.
 const turnOff = (page) => page.evaluate(() => document.querySelector("ha-switch-card").shadowRoot.querySelector(".pw").click());
@@ -314,6 +339,10 @@ await render(
     { file: "card-unifi-dark", type: "ha-switch-card", theme: "dark", width: 460, config: unifiConfig, hass: unifi },
     { file: "mini-card-unifi", type: "ha-switch-mini-card", theme: "light", width: 380, config: unifiConfig, hass: unifi },
     { file: "mini-card-unifi-dark", type: "ha-switch-mini-card", theme: "dark", width: 380, config: unifiConfig, hass: unifi },
+    { file: "card-snmp", type: "ha-switch-card", theme: "light", width: 460, config: snmpConfig, hass: snmp },
+    { file: "card-snmp-dark", type: "ha-switch-card", theme: "dark", width: 460, config: snmpConfig, hass: snmp },
+    { file: "mini-card-snmp", type: "ha-switch-mini-card", theme: "light", width: 380, config: snmpConfig, hass: snmp },
+    { file: "mini-card-snmp-dark", type: "ha-switch-mini-card", theme: "dark", width: 380, config: snmpConfig, hass: snmp },
   ],
   { icons, hass, extra: extra + ws }
 );

@@ -5,7 +5,8 @@
  */
 import { pickerDefine } from "./card-picker.js";
 import { I18N } from "./i18n/i18n.js";
-import { expectedSpeed, fetchUniqueIds, findUnifi, hasUniqueId, linkSpeed, linkState, ownEntity, ownExpected, poePower, UID_RETRY, UNIFI_DOWN } from "./unifi.js";
+import { expectedSpeed, fetchUniqueIds, hasUniqueId, linkSpeed, linkState, ownEntity, ownExpected, poePower, UID_RETRY, UNIFI_DOWN } from "./unifi.js";
+import { findSwitch, snmpRate } from "./snmp.js";
 
 export const VERSION = '__VERSION__';
 
@@ -667,26 +668,28 @@ export class HaSwitchCard extends HTMLElement {
     // `device_id`: the options as written, to which each discovery adds what it found (_applyDevice).
     this._written = { ...config };
     this._uni = null;
+    this._kept = null;
     this._uniFrom = null;
     // The config part of the render key and the watched entities only change here,
     // not on every `set hass`: cache them instead of rebuilding them at each state change.
     this._configKey = JSON.stringify(this._config);
     this._watchedIds = this._watched();
     this._key = '';
+    this._html = null;
     this._render();
   }
 
-  // A UniFi switch (`device_id`): its ports, state, uptime and temperature, found in Home Assistant's registries, fill
+  // A UniFi or SNMP Device switch (`device_id`): its ports, state, uptime and temperature, found in Home Assistant's registries, fill
   // the options left unset. Looked up again only when a registry changes or the unique IDs arrive.
   _applyDevice() {
     const id = this._config.device_id;
     if (!id) return;
     const { entities, devices } = this._hass;
     const from = this._uniFrom;
-    let changed = !from || from.entities !== entities || from.devices !== devices;
+    let changed = !from || from.entities !== entities || from.devices !== devices || !!this._uni.waiting?.some((e) => this._state(e)?.attributes?.interface);
     if (changed) {
       this._uniFrom = { entities, devices };
-      this._uni = findUnifi(this._hass, String(id));
+      this._uni = findSwitch(this._hass, String(id));
     }
     this._askUniqueIds();
     const u = this._uni;
@@ -698,11 +701,18 @@ export class HaSwitchCard extends HTMLElement {
     }
     if (!changed) return;
     const w = this._written;
+    const uplink = u.snmp ? u.ports.get(Number(w.uplink_port)) : null;
+    this._kept = null;
     const found = {
       name: u.dev?.name_by_user || u.dev?.name,
       ports: u.ports.size ? Math.max(...u.ports.keys()) : null,
       status_entity: u.state,
       uptime_entity: u.uptime,
+      connectivity_entity: u.online,
+      // The traffic shown is that of the port that leads to the rest of the network, when it is told.
+      traffic_in_entity: uplink?.rx || uplink?.rxRate,
+      traffic_out_entity: uplink?.tx || uplink?.txRate,
+      model: /GS308T(?!P)/i.test(u.dev?.model || '') ? 'gs308t' : null,
     };
     for (const [k, v] of Object.entries(found)) if (w[k] == null || w[k] === '') this._config[k] = v ?? DEFAULTS[k];
     this._configKey = JSON.stringify([this._config, [...u.ports], [...u.names], u.temperature, u.unplaced]);
@@ -732,6 +742,27 @@ export class HaSwitchCard extends HTMLElement {
     );
   }
 
+  // The same for a port of SNMP Device, whose link is known by itself: its speed only tells a slow one.
+  _snmpPort(n, watched, down, t, loc) {
+    const c = this._config;
+    const e = this._uni.ports.get(n) || {};
+    const st = this._state(e.link);
+    const known = st?.state === 'on' || st?.state === 'off';
+    const on = st?.state === 'on';
+    const speed = on ? Number(st.attributes?.speed_mbps) || null : null;
+    const expected = expectedSpeed(c, n);
+    const link = !known ? 'unknown' : !on ? (watched.has(n) ? 'down' : 'empty') : speed && speed < expected ? 'slow' : 'up';
+    const mbit = (v) => `${fmtNumMax(v, 1, loc)} Mbit/s`;
+    const text = known && !on ? t.no_link : speed ? mbit(speed) : t.speed_unknown;
+    const more = [];
+    if (link === 'slow') more.push(t.expected.replace('{speed}', mbit(expected)));
+    // In the tile, one line per rate whatever its value: a longer one never makes the card taller.
+    const rates = on ? [['↓', e.rxRate], ['↑', e.txRate]].filter(([, id]) => id).map(([arrow, id]) => `${arrow} ${formatRate(snmpRate(this._state(id)) ?? Number.NaN, loc)}`) : [];
+    const color = down ? COLORS.grey : { up: COLORS.green, slow: COLORS.orange, down: COLORS.red }[link] || COLORS.grey;
+    const alias = String(st?.attributes?.alias || '').trim();
+    return { id: e.link || e.rx || e.tx || '', link, poe: null, alias, text, rates, more: more.join(' · '), info: [text, ...more, ...(rates.length ? [rates.join(' ')] : [])].join(' · '), color, up: !down && on };
+  }
+
   // What a UniFi port reports, its color and its words (tooltip and tile).
   _unifiPort(n, watched, down, t, loc) {
     const c = this._config;
@@ -755,6 +786,7 @@ export class HaSwitchCard extends HTMLElement {
   _unifiHints(t) {
     if (this._config.show_hints === false) return '';
     const u = this._uni;
+    if (u.snmp) return u.ports.size ? '' : this._hint(t.no_ports);
     const ports = [...u.ports.values()];
     // Being asked for: nothing to say yet.
     const pending = u.unplaced.some((id) => !hasUniqueId(id)) && !!this._hass.callWS && !this._uidFailed;
@@ -764,9 +796,14 @@ export class HaSwitchCard extends HTMLElement {
       if (!pending) hints.push(t.hint_unplaced);
     } else if (!has('speed')) hints.push(ports.length || u.state ? t.hint_speed : t.no_ports);
     if (!this._compact() && has('cycle') && !has('poe') && !u.unplaced.length) hints.push(t.hint_poe);
+    return hints.map((h) => this._hint(h)).join('');
+  }
+
+  _hint(text) {
+    const u = this._uni;
     // The device page is an admin's.
     const link = u.dev && this._hass.user?.is_admin !== false ? ` data-url="/config/devices/device/${esc(encodeURIComponent(u.id))}" role="link" tabindex="0"` : '';
-    return hints.map((h) => `<div class="hint"${link}><ha-icon icon="mdi:information-outline"></ha-icon><span>${esc(h)}</span></div>`).join('');
+    return `<div class="hint"${link}><ha-icon icon="mdi:information-outline"></ha-icon><span>${esc(text)}</span></div>`;
   }
 
   set hass(hass) {
@@ -800,9 +837,9 @@ export class HaSwitchCard extends HTMLElement {
   _watched() {
     const c = this._config;
     const ids = [c.switch_entity, c.status_entity, c.connectivity_entity, c.uptime_entity, c.traffic_in_entity, c.traffic_out_entity];
-    if (this._uni) for (const p of this._uni.ports.values()) ids.push(p.speed, p.poe);
+    if (this._uni) for (const p of this._uni.ports.values()) ids.push(p.speed, p.poe, p.link, p.rxRate, p.txRate);
     else for (let n = 1; n <= this._portCount(); n++) ids.push(this._portEntity(n));
-    if (this._uni) ids.push(this._uni.temperature);
+    if (this._uni) ids.push(this._uni.temperature, this._uni.cpu, this._uni.memory, ...(this._uni.snmp ? [this._uni.poe] : []));
     return ids.filter(Boolean);
   }
 
@@ -1006,18 +1043,22 @@ export class HaSwitchCard extends HTMLElement {
     const c = this._config;
     const uni = this._uni;
     const headerEntity = c.status_entity || c.connectivity_entity || c.switch_entity;
+    const loc = fmtLang(this._hass, c);
     // Attributes the card renders besides `.state`: the traffic unit (_formatTraffic) and the
     // header entity's friendly_name (aria-label). Hash them too, so their changes redraw the card.
+    const portRates = uni?.snmp ? new Set([...uni.ports.values()].flatMap((p) => [p.rxRate, p.txRate])) : null;
+    if (portRates) for (const id of [c.traffic_in_entity, c.traffic_out_entity]) portRates.delete(id);
     const entityKey = (id) => {
       const st = this._state(id);
-      let k = st?.state ?? '';
+      // A port's rate as it is shown: its last decimals change at every poll.
+      let k = portRates?.has(id) ? formatRate(snmpRate(st) ?? Number.NaN, loc) : (st?.state ?? '');
       if (id === c.traffic_in_entity || id === c.traffic_out_entity) k += `\u0000${st?.attributes?.unit_of_measurement ?? ''}`;
       if (uni) k += `\u0000${st?.attributes?.unit_of_measurement ?? ''}`;
+      if (uni?.snmp) k += `\u0000${st?.attributes?.speed_mbps ?? ''}\u0000${st?.attributes?.alias ?? ''}`;
       if (id === headerEntity) k += `\u0000${st?.attributes?.friendly_name ?? ''}`;
       return k;
     };
     const lang = getLang(this._hass, c);
-    const loc = fmtLang(this._hass, c);
     const trafficIds = [c.traffic_in_entity, c.traffic_out_entity].filter(Boolean);
     this._nextTick = null;
     const liveRates = trafficIds.map((id) => this._rate(id));
@@ -1084,11 +1125,11 @@ export class HaSwitchCard extends HTMLElement {
     const uniDown = down && !(this._unifiState() && st?.state === 'unknown' && sw?.state !== 'off');
     for (let n = 1; n <= count; n++) {
       if (uni) {
-        const p = this._unifiPort(n, watched, uniDown, t, loc);
+        const p = uni.snmp ? this._snmpPort(n, watched, uniDown, t, loc) : this._unifiPort(n, watched, uniDown, t, loc);
         if (p.up) upCount++;
-        // Its name in UniFi goes in the tooltip and the tile; only `port_names` replaces the number drawn under it.
+        // Its name in UniFi, in Home Assistant or on the switch goes in the tooltip and the tile; only `port_names` replaces the number drawn under it.
         const own = portName(c, n);
-        const name = own || uni.names.get(n) || '';
+        const name = own || uni.names.get(n) || p.alias || '';
         portInfo.push({ ...p, n, name, label: own ? shortName(own) : String(n), colors: [p.color, shade(p.color)] });
         continue;
       }
@@ -1127,16 +1168,42 @@ export class HaSwitchCard extends HTMLElement {
       // At least that much when a PoE port has no value (its sensor disabled or unavailable).
       const partial = portInfo.some((p) => p.poe == null && (uni.ports.get(p.n)?.cycle || uni.ports.get(p.n)?.poe));
       if (powers.length && !uniDown) poeText = `${partial ? '≥ ' : ''}${fmtNumMax(powers.reduce((a, b) => a + b, 0), 1, loc)} W`;
-      if (poeText) chips.push(this._chip('', 'mdi:flash', COLORS.neutral, `PoE ${poeText}`));
+      const total = uni.snmp ? poePower(this._state(uni.poe)) : null;
+      if (total != null && !uniDown) poeText = `${fmtNumMax(total, 1, loc)} W`;
+      // A switch that no longer answers keeps what was shown, without its values: a card that gets shorter makes the
+      // dashboard scroll up.
+      // One by one: Home Assistant may tell that the ports are unavailable just before it tells that the switch is.
+      this._kept ??= { tiles: new Map(), chips: new Set(), poe: false };
+      const kept = this._kept;
+      if (poeText) kept.poe = true;
+      else if (kept.poe) poeText = '—';
+      const reading = (id, icon, text) => {
+        if (text != null) kept.chips.add(id);
+        if (text != null || kept.chips.has(id)) chips.push(this._chip(id, icon, COLORS.neutral, text ?? '—'));
+      };
+      for (const [id, icon] of [[uni.cpu, 'mdi:cpu-64-bit'], [uni.memory, 'mdi:memory']]) {
+        const v = parseFloat(this._state(id)?.state);
+        reading(id, icon, Number.isFinite(v) ? `${fmtNumMax(v, 0, loc)} %` : null);
+      }
+      if (poeText) chips.push(this._chip(uni.snmp ? uni.poe : '', 'mdi:flash', COLORS.neutral, `PoE ${poeText}`));
       const temp = this._state(uni.temperature);
-      if (temp && !isUnavailable(temp)) chips.push(this._chip(uni.temperature, 'mdi:thermometer', COLORS.neutral, this._formatTraffic(temp)));
-      if (c.show_ports !== false && !uniDown)
-        portTiles = portInfo
-          .filter((p) => p.up || p.link === 'down' || p.poe > 0)
+      reading(uni.temperature, 'mdi:thermometer', temp && !isUnavailable(temp) ? this._formatTraffic(temp) : null);
+      const tiles = [];
+      for (const p of portInfo) {
+        const before = kept.tiles.get(p.n);
+        if (uniDown || (p.link === 'unknown' && !(p.poe > 0))) {
+          if (before) tiles.push({ ...before, color: COLORS.grey, text: '—', rates: before.rates?.map((r) => `${r[0]} —`), gone: true });
+        } else if (p.up || p.link === 'down' || p.poe > 0) {
+          kept.tiles.set(p.n, p);
+          tiles.push(p);
+        } else kept.tiles.delete(p.n);
+      }
+      if (c.show_ports !== false)
+        portTiles = tiles
           .map(
             (p) => `<div class="tile" data-key="port-${p.n}" style="--c:${p.color}" ${portAttrs(p)}>
              <div class="ic"><ha-icon icon="${p.link === 'down' ? 'mdi:lan-disconnect' : 'mdi:ethernet'}"></ha-icon></div>
-             <div class="txt"><div class="k">${esc(portTitle(t.port, { n: p.n, name: p.name }))}</div><div class="v">${esc(p.text)}</div>${p.more ? `<div class="t">${esc(p.more)}</div>` : ''}</div>
+             <div class="txt"><div class="k">${esc(portTitle(t.port, { n: p.n, name: p.name }))}</div><div class="v">${esc(p.text)}</div>${p.more ? `<div class="t${p.gone ? ' gone' : ''}">${esc(p.more)}</div>` : ''}${(p.rates || []).map((r) => `<div class="t rate">${esc(r)}</div>`).join('')}</div>
            </div>`
           )
           .join('');
@@ -1151,7 +1218,7 @@ export class HaSwitchCard extends HTMLElement {
     const total = (id) => {
       const st = this._state(id);
       const f = this._byteFactor(st);
-      return f && Number.isFinite(parseFloat(st.state)) ? `${t.total} ${formatBytes(parseFloat(st.state) * f, loc)}` : '';
+      return f ? `${t.total} ${formatBytes(parseFloat(st.state) * f, loc)}` : '';
     };
     const tile = (id, icon, color, label) =>
       id
@@ -1218,9 +1285,13 @@ export class HaSwitchCard extends HTMLElement {
     // The first render writes the HTML; the next ones patch it in place (morph), keeping the nodes, the focus and
     // the power toggle's listener, so a new rate only rewrites its text.
     const patched = !!this.shadowRoot.firstChild;
-    if (patched) morph(this.shadowRoot, html);
-    else this.shadowRoot.innerHTML = html;
-    this._fitPill();
+    // The same again (the last decimals of a sensor): nothing to write, nor to measure.
+    if (!patched || html !== this._html) {
+      if (patched) morph(this.shadowRoot, html);
+      else this.shadowRoot.innerHTML = html;
+      this._html = html;
+      this._fitPill();
+    }
 
     // The focused element was replaced (first render, or its place changed): focus its counterpart, the power toggle
     // included, so keyboard navigation keeps its place.
@@ -1430,6 +1501,8 @@ export class HaSwitchCard extends HTMLElement {
       .tile > :not(.spark) { position: relative; }
       .tile .ic { --mdc-icon-size: 20px; }
       .tile .t { font-size: 11px; color: var(--secondary-text-color); }
+      .tile .gone { visibility: hidden; }
+      .tile .rate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       /* 24 h curve of a rate, in the tile's colour, in its own 24 px band under the text, never behind it. */
       .tile:has(> .spark) { padding-bottom: 30px; }
       .spark { position: absolute; inset: auto 0 0; width: 100%; height: 24px; pointer-events: none; }
@@ -1782,12 +1855,12 @@ export class HaSwitchCardEditor extends HTMLElement {
     this._render();
   }
 
-  // The UniFi switch picked in `device_id`: its number of ports and its name, the defaults of `ports` and `name`.
+  // The switch picked in `device_id`: its number of ports and its name, the defaults of `ports` and `name`.
   _device() {
     const id = this._config?.device_id;
     if (!id) return null;
-    const { ports, dev } = findUnifi(this._hass, String(id));
-    return { ports: ports.size ? Math.max(...ports.keys()) : undefined, name: dev?.name_by_user || dev?.name };
+    const { ports, dev, snmp } = findSwitch(this._hass, String(id));
+    return { snmp, ports: ports.size ? Math.max(...ports.keys()) : undefined, name: dev?.name_by_user || dev?.name };
   }
 
   _schema(t) {
@@ -1812,17 +1885,17 @@ export class HaSwitchCardEditor extends HTMLElement {
       {
         type: 'expandable', name: 'ports_section', flatten: true, title: t.sections.ports, icon: 'mdi:ethernet',
         schema: [
-          // UniFi Network's own devices (switches, gateways, access points), not the network's clients.
-          { name: 'device_id', selector: { device: { filter: { integration: 'unifi', manufacturer: 'Ubiquiti Networks' } } } },
+          // UniFi Network's own devices (switches, gateways, access points), not the network's clients; those of SNMP Device.
+          { name: 'device_id', selector: { device: { filter: [{ integration: 'unifi', manufacturer: 'Ubiquiti Networks' }, { integration: 'snmp_device' }] } } },
           ...(device
             ? [
                 { name: 'expected_speed', selector: { number: { min: 0, max: 100000, mode: 'box', unit_of_measurement: 'Mbit/s' } } },
                 { name: 'show_ports', selector: { boolean: {} } },
-                { name: 'show_hints', selector: { boolean: {} } },
+                device.snmp ? { name: 'uplink_port', selector: { number: { min: 1, max: count, mode: 'box' } } } : { name: 'show_hints', selector: { boolean: {} } },
               ]
             : []),
           { name: 'ports', selector: { number: { min: 1, max: 52, mode: 'box' } } },
-          // The entities of a UniFi switch are found from its device.
+          // The entities of the switch are found from its device.
           ...(device ? [] : [{ name: 'port_pattern', selector: { text: {} } }, { name: 'port_on_state', selector: { text: {} } }]),
           { name: 'port_names', selector: { text: { multiple: true } } },
           {

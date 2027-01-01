@@ -113,7 +113,7 @@ export const UNIFI_DOWN = ['disconnected', 'inform_error', 'adoption_failed', 'i
 
 // A sensor's number in Mbit/s or W whatever unit the user picked for it; null when there is none (unavailable,
 // unknown, missing): never 0.
-const MBIT = { 'bit/s': 1e-6, 'kbit/s': 1e-3, 'Mbit/s': 1, 'Gbit/s': 1e3, 'B/s': 8e-6, 'kB/s': 8e-3, 'MB/s': 8, 'GB/s': 8e3, 'KiB/s': 0.008192, 'MiB/s': 8.388608, 'GiB/s': 8589.934592 };
+export const MBIT = { 'bit/s': 1e-6, 'kbit/s': 1e-3, 'Mbit/s': 1, 'Gbit/s': 1e3, 'B/s': 8e-6, 'kB/s': 8e-3, 'MB/s': 8, 'GB/s': 8e3, 'KiB/s': 0.008192, 'MiB/s': 8.388608, 'GiB/s': 8589.934592 };
 const WATT = { mW: 1e-3, W: 1, kW: 1e3 };
 const inUnit = (st, units, def) => {
   const v = parseFloat(st?.state);
