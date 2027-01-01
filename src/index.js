@@ -3,4 +3,5 @@
 import "./card-picker.js";
 import "./i18n/i18n.js";
 import "./unifi.js";
+import "./snmp.js";
 import "./core.js";

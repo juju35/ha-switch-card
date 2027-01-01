@@ -211,7 +211,7 @@ test("UniFi switch: hints for the sensors disabled by default, a partial PoE tot
   assert.match(html(show(HaSwitchCard, {}, partial)), />PoE ≥ 4 W</);
   // Another device, without ports.
   const none = html(show(HaSwitchCard, { device_id: "client1" }, partial));
-  assert.match(none, /No UniFi port found/);
+  assert.match(none, /No port found/);
   assert.doesNotMatch(none, /class="port"/);
 });
 
@@ -286,7 +286,7 @@ test("editor: the UniFi switch and its options, in both editors; the switch's po
   };
   const names = (s) => s.map((f) => f.name);
   const plain = fields({}).schema;
-  assert.equal(JSON.stringify(plain[0].selector), JSON.stringify({ device: { filter: { integration: "unifi", manufacturer: "Ubiquiti Networks" } } }));
+  assert.equal(JSON.stringify(plain[0].selector), JSON.stringify({ device: { filter: [{ integration: "unifi", manufacturer: "Ubiquiti Networks" }, { integration: "snmp_device" }] } }));
   assert.ok(names(plain).includes("port_pattern"));
   assert.ok(!names(plain).includes("expected_speed"));
   const { editor, schema } = fields({ device_id: SW });

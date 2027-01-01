@@ -20,7 +20,7 @@
   <a href="https://ui.com"><img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/images/unifi.png" alt="UniFi" width="64"></a>
 </p>
 
-Custom Lovelace card for Home Assistant displaying a managed network switch (SNMP or UniFi): power toggle, global status, connectivity, uptime, per-port state and traffic. Pure JavaScript, no dependencies (no mushroom, card-mod or button-card required). Fully configurable from the visual editor. English, French, German, Spanish, Serbian (Cyrillic and Latin), Italian, Dutch, European Portuguese, Polish, Romanian, Danish, Swedish, Bulgarian, Russian, Ukrainian, Hungarian, Slovak, Czech, Slovenian, Latvian and Greek, auto-detected from Home Assistant or set with `language`.
+Custom Lovelace card for Home Assistant displaying a managed network switch ([SNMP Device](https://github.com/juju35/ha-snmp-device), SNMP or UniFi): power toggle, global status, connectivity, uptime, per-port state and traffic. Pure JavaScript, no dependencies (no mushroom, card-mod or button-card required). Fully configurable from the visual editor. English, French, German, Spanish, Serbian (Cyrillic and Latin), Italian, Dutch, European Portuguese, Polish, Romanian, Danish, Swedish, Bulgarian, Russian, Ukrainian, Hungarian, Slovak, Czech, Slovenian, Latvian and Greek, auto-detected from Home Assistant or set with `language`.
 
 [![Open your Home Assistant instance and open a repository inside the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=juju35&repository=ha-switch-card&category=plugin)
 
@@ -42,6 +42,7 @@ Custom Lovelace card for Home Assistant displaying a managed network switch (SNM
 - Ports up out of all next to the status (*Online · 6/8*)
 - Download / upload rate computed from the byte counters (`kB/s`, `MB/s`), with the total under it (`GiB`), and the last 24 hours drawn behind (recorder statistics, on a real time axis, broken where data is missing)
 - Built-in devices: a drawn generic front panel (1–52 ports) that follows the light or dark theme, or a drawn Netgear GS308T (S350) front panel with its ports and link LEDs
+- SNMP Device switches: pick the device and everything is found automatically, its ports, their link, speed, names and rates, its state, uptime, CPU, memory, temperature and PoE power
 - UniFi switches: pick the device and its ports are found automatically, colored by link speed (normal, slower than expected, down, empty), with the PoE power per port and in total
 - Custom image support with an adjustable port overlay
 - Status colors from the Home Assistant theme
@@ -52,6 +53,7 @@ Custom Lovelace card for Home Assistant displaying a managed network switch (SNM
 
 | Integration | What the card reads |
 |---|---|
+| <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/images/snmp_device.svg" alt="" width="16"> [SNMP Device](https://github.com/juju35/ha-snmp-device) (custom, set up from the UI) | With `device_id`: the link, speed, alias and rates of each port, and the state, uptime, CPU, memory, temperature and PoE power of the switch |
 | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/images/snmp.png" alt="" width="16"> [SNMP](https://www.home-assistant.io/integrations/snmp/) (built in, YAML) | One sensor per port with its operational status, plus optional status, connectivity, uptime (timeticks) and traffic sensors |
 | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/images/unifi.png" alt="" width="16"> [UniFi Network](https://www.home-assistant.io/integrations/unifi/) (built in) | With `device_id`: the link speed and PoE power of each port, and the state, uptime and temperature of the switch |
 
@@ -62,6 +64,8 @@ Any other integration works as long as its port entities follow a pattern (`port
 Home Assistant 2024.8 or later, and:
 
 Entities describing your switch, usually from the [SNMP integration](https://www.home-assistant.io/integrations/snmp/): one sensor per port with its operational status (`1` = up), plus optional status, connectivity, uptime and traffic sensors and a power switch. Every entity is optional; the card shows what is configured.
+
+With [SNMP Device](https://github.com/juju35/ha-snmp-device), only the switch added to it: pick its device, there is no entity to name.
 
 For a UniFi switch, only the [UniFi Network integration](https://www.home-assistant.io/integrations/unifi/) (link speed sensors need Home Assistant 2026.3 or later). It creates the **Link speed** and **PoE power** sensors of the ports disabled: enable the ones you want on the switch's device page (on its ports' pages since Home Assistant 2026.12). The card shows a hint while there is none.
 
@@ -124,6 +128,15 @@ model: gs308t
 url: http://switch.local
 ```
 
+### SNMP Device switch
+
+```yaml
+type: custom:ha-switch-card
+device_id: 0123456789abcdef0123456789abcdef # picked by name in the visual editor
+uplink_port: 1 # the port whose traffic is shown
+watched_ports: [1, 3]
+```
+
 ### UniFi switch
 
 ```yaml
@@ -159,10 +172,11 @@ expected_speeds: # YAML only
 | `ports` | `8` | Number of ports |
 | `port_names` | – | Names of the ports, in port order (`[NAS, Box, '', AP]`, an empty name keeps the number) or as a map (`{1: NAS, 5: AP}`): shown under the drawn port (7 characters, the rest in its tooltip). The visual editor edits them as the list, and saves a map as that list |
 | `watched_ports` | – | Ports whose loss of link is an alarm: red when down. Any other port without link is grey (nothing plugged in) |
-| `device_id` | – | UniFi switch (or gateway): its ports are found automatically, and `name`, `ports`, `status_entity` and `uptime_entity` are filled when unset. `port_pattern` and `port_on_state` are then ignored. Both cards |
-| `expected_speed` | `1000` | UniFi: link speed expected on every port, in Mbit/s; a slower link is orange. `0` never marks a link as slow. Both cards |
-| `expected_speeds` | – | UniFi, *YAML only*: speed expected on some ports (`{5: 100, 9: 2500}`), instead of `expected_speed`. Both cards |
-| `show_ports` | `true` | UniFi: a tile per port in use (speed, expected speed when slower, PoE power), on the full card and the mini card expanded |
+| `device_id` | – | Switch of SNMP Device, or UniFi switch (or gateway): its ports are found automatically, and `name`, `ports`, `status_entity` (UniFi), `connectivity_entity` (SNMP Device) and `uptime_entity` are filled when unset, as is `model` for a Netgear GS308T. `port_pattern` and `port_on_state` are then ignored. Both cards |
+| `uplink_port` | – | SNMP Device: port whose traffic the card shows, usually the one that leads to the router; fills `traffic_in_entity` and `traffic_out_entity` when unset. Both cards |
+| `expected_speed` | `1000` | With `device_id`: link speed expected on every port, in Mbit/s; a slower link is orange. `0` never marks a link as slow. Both cards |
+| `expected_speeds` | – | With `device_id`, *YAML only*: speed expected on some ports (`{5: 100, 9: 2500}`), instead of `expected_speed`. Both cards |
+| `show_ports` | `true` | With `device_id`: a tile per port in use (speed, expected speed when slower, rates or PoE power), on the full card and the mini card expanded |
 | `show_hints` | `true` | UniFi: hints when the link speed or PoE power sensors are missing (disabled by default). Both cards |
 | `port_pattern` | `sensor.switch_port_{n}_status` | Port entity pattern, `{n}` = port number |
 | `port_on_state` | `1` | State meaning "port up" |
@@ -187,6 +201,8 @@ Tapping any chip, tile or port opens its more-info dialog.
 | Mini card, expanded | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/mini-card-expanded.png" alt="mini card expanded" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/mini-card-expanded-dark.png" alt="mini card expanded dark" width="400"> |
 | Mini card on a phone | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/mini-card-narrow.png" alt="mini card narrow" width="272"> | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/mini-card-narrow-dark.png" alt="mini card narrow dark" width="272"> |
 | Switch offline (ports drawn off) | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/mini-card-offline.png" alt="mini card, switch offline" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/mini-card-offline-dark.png" alt="mini card, switch offline dark" width="400"> |
+| SNMP Device switch | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/card-snmp.png" alt="SNMP Device switch" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/card-snmp-dark.png" alt="SNMP Device switch dark" width="400"> |
+| SNMP Device switch, mini card | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/mini-card-snmp.png" alt="SNMP Device switch, mini card" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/mini-card-snmp-dark.png" alt="SNMP Device switch, mini card dark" width="400"> |
 | UniFi switch | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/card-unifi.png" alt="UniFi switch" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/card-unifi-dark.png" alt="UniFi switch dark" width="400"> |
 | UniFi switch, mini card | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/mini-card-unifi.png" alt="UniFi switch, mini card" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/mini-card-unifi-dark.png" alt="UniFi switch, mini card dark" width="400"> |
 | Header traffic flow, mini card | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/header-flow.gif" alt="mini card header, traffic flowing" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/screenshots/header-flow-dark.gif" alt="mini card header, traffic flowing dark" width="400"> |
@@ -197,6 +213,8 @@ Tapping any chip, tile or port opens its more-info dialog.
 ## How it works
 
 Ports are read from `port_pattern` with `{n}` replaced by the port number, and drawn green when their state equals `port_on_state`. While the switch is down (turned off, or its status / connectivity offline or unavailable) every port is drawn off (grey), whatever its sensor still reports. A port without link is grey (nothing plugged in), or red when it is one of the `watched_ports`; a missing, `unavailable` or `unknown` entity is grey too (so a failed SNMP poll does not show every port as down).
+
+With a switch of SNMP Device (`device_id`), the link of each port is known by itself: green with a link, orange under its expected speed, red without a link on one of the `watched_ports`, grey on another. A port is named by `port_names`, else by the name you gave its entity in Home Assistant, else by its alias on the switch. Interfaces that are not ports (VLANs, aggregates) are left out; a device whose interfaces have no port number (`eth0`, `wan`…) has them drawn in order, by name.
 
 With a UniFi switch (`device_id`), the card reads the link speed sensor of each port:
 

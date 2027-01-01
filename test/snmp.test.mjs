@@ -1,0 +1,133 @@
+// A switch of SNMP Device (`device_id`): registries and states as juju35/ha-snmp-device makes them.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { loadCard } from "./load.mjs";
+
+const NAMES = ["HaSwitchCard", "HaSwitchMiniCard", "HaSwitchCardEditor", "COLORS", "findSnmp", "snmpRate"];
+const SW = "sw1";
+
+// ports: { n: { up, speed, alias, name, object, rx, tx } }
+function snmp(ports, { online = "on", device = {} } = {}) {
+  const hass = { language: "en", states: {}, entities: {}, devices: { [SW]: { id: SW, name: "Office switch", model: "GS308T", ...device } } };
+  const add = (entity_id, translation_key, name, state, attributes = {}) => {
+    hass.entities[entity_id] = { entity_id, device_id: SW, platform: "snmp_device", name, ...(translation_key ? { translation_key } : {}) };
+    hass.states[entity_id] = { entity_id, state: String(state), attributes };
+  };
+  add("binary_sensor.office_switch_online", "online", "Online", online, { device_class: "connectivity" });
+  add("sensor.office_switch_last_restart", "last_restart", "Last restart", new Date(Date.now() - 90060000).toISOString(), { device_class: "timestamp" });
+  add("sensor.office_switch_cpu_usage", "cpu", "CPU usage", 12.4, { unit_of_measurement: "%" });
+  add("sensor.office_switch_cpu_temperature", null, "CPU temperature", 60, { device_class: "temperature", unit_of_measurement: "°C" });
+  add("sensor.office_switch_temperature", null, "Temperature", 41, { device_class: "temperature", unit_of_measurement: "°C" });
+  add("sensor.office_switch_poe_power", null, "PoE power", 25.5, { device_class: "power", unit_of_measurement: "W" });
+  for (const [n, p] of Object.entries(ports)) {
+    const base = p.object || `office_switch_port_${n}`;
+    add(`binary_sensor.${base}`, "link", p.name || `Port ${n}`, p.up ? "on" : "off", { device_class: "connectivity", interface: p.interface || `GigabitEthernet${n}`, alias: p.alias ?? null, enabled: true, speed_mbps: p.up ? (p.speed ?? 1000) : null });
+    // Taken over from YAML sensors: the entity ID is theirs, the name is not.
+    add(`sensor.switch_${n}_in`, "received", `Port ${n} received`, 1e9, { device_class: "data_size", unit_of_measurement: "B" });
+    add(`sensor.switch_${n}_out`, "sent", `Port ${n} sent`, 2e9, { device_class: "data_size", unit_of_measurement: "B" });
+    if (p.rate) add(`sensor.${base}_receive_rate`, "received_rate", `Port ${n} receive rate`, p.rate, { device_class: "data_rate", unit_of_measurement: "kB/s" });
+  }
+  return hass;
+}
+const show = (cls, config, hass) => {
+  const card = new cls();
+  card.setConfig({ device_id: SW, ...config });
+  card.hass = hass;
+  return card;
+};
+const html = (card) => card.shadowRoot.innerHTML;
+const portOf = (card, n) => {
+  const m = [...html(card).matchAll(/<g class="port" ([^>]*)>\s*<title>Port (\d+)([^<]*)<\/title>[\s\S]*?<path [^>]*style="fill:([^"]+)"/g)].find((x) => Number(x[2]) === n);
+  return m && { attrs: m[1], info: m[3], color: m[4] };
+};
+const PORTS = { 1: { up: true, rate: 1500 }, 2: {}, 3: { up: true, speed: 100, alias: "<i>AP</i>" }, 4: {}, 5: { up: true, name: "NAS" }, 6: {}, 7: {}, 8: {} };
+
+test("SNMP Device: ports, colors, names, status, chips, all from the device", () => {
+  const { HaSwitchCard, COLORS } = loadCard("ha-switch-card.js", NAMES);
+  const card = show(HaSwitchCard, { watched_ports: [4] }, snmp(PORTS));
+  const out = html(card);
+  assert.match(out, /class="name">Office switch</);
+  assert.match(out, /aria-label="Netgear GS308T"/, "the front panel of the model");
+  assert.match(out, /title="on · 3\/8"/);
+  assert.equal(portOf(card, 1).color, COLORS.green);
+  assert.equal(portOf(card, 1).info, " · 1000 Mbit/s · ↓ 1.5 MB/s");
+  assert.match(portOf(card, 1).attrs, /data-entity="binary_sensor\.office_switch_port_1"/);
+  assert.equal(portOf(card, 2).color, COLORS.grey);
+  assert.equal(portOf(card, 2).info, " · No link");
+  assert.equal(portOf(card, 3).color, COLORS.orange);
+  assert.equal(portOf(card, 3).info, " · &lt;i&gt;AP&lt;/i&gt; · 100 Mbit/s · expected 1000 Mbit/s");
+  assert.equal(portOf(card, 4).color, COLORS.red);
+  assert.match(portOf(card, 5).info, /^ · NAS · /);
+  for (const chip of [/>1d 1h 1min</, />12 %</, />PoE 25.5 W</, />41 °C</]) assert.match(out, chip);
+  assert.deepEqual([...out.matchAll(/data-key="port-(\d+)"/g)].map((m) => Number(m[1])), [1, 3, 4, 5]);
+  assert.doesNotMatch(out, /class="hint"/);
+  assert.match(html(show(HaSwitchCard, { model: "generic" }, snmp(PORTS))), /class="hs-vent"/, "a model written in the config wins");
+});
+
+test("SNMP Device: the uplink port gives the traffic, the options written win", () => {
+  const { HaSwitchMiniCard } = loadCard("ha-switch-card.js", NAMES);
+  const hass = snmp(PORTS);
+  assert.doesNotMatch(html(show(HaSwitchMiniCard, {}, hass)), /data-entity="sensor\.switch_/);
+  const card = html(show(HaSwitchMiniCard, { uplink_port: 1 }, hass));
+  assert.match(card, /data-entity="sensor\.switch_1_in"/);
+  assert.match(card, /data-entity="sensor\.switch_1_out"/);
+  assert.match(html(show(HaSwitchMiniCard, { uplink_port: 1, traffic_in_entity: "sensor.switch_2_in" }, hass)), /data-entity="sensor\.switch_2_in"/);
+});
+
+test("SNMP Device: a silent switch is drawn off, an unknown link is not a port down", () => {
+  const { HaSwitchCard, COLORS } = loadCard("ha-switch-card.js", NAMES);
+  const hass = snmp(PORTS, { online: "off" });
+  for (const id of Object.keys(hass.states)) if (/port_\d$/.test(id)) hass.states[id] = { state: "unavailable", attributes: {} };
+  const card = show(HaSwitchCard, { watched_ports: [1] }, hass);
+  assert.equal(portOf(card, 1).color, COLORS.grey);
+  assert.match(portOf(card, 1).info, /Speed unknown/);
+  assert.match(html(card), /g-netdown/);
+});
+
+test("SNMP Device: a renamed port is placed by its interface, once it is known", () => {
+  const { HaSwitchCard, findSnmp } = loadCard("ha-switch-card.js", NAMES);
+  const hass = snmp({ 1: { up: true }, 2: {}, 3: { up: true, name: "Camera", object: "garden_camera" } });
+  // An aggregate has a number too, which is not that of a port.
+  hass.entities["binary_sensor.lag"] = { entity_id: "binary_sensor.lag", device_id: SW, platform: "snmp_device", translation_key: "link", name: "LAG 4" };
+  hass.states["binary_sensor.lag"] = { state: "off", attributes: { interface: "LAG4" } };
+  const known = hass.states["binary_sensor.garden_camera"];
+  delete hass.states["binary_sensor.garden_camera"];
+  const card = show(HaSwitchCard, {}, hass);
+  assert.match(portOf(card, 3).info, /Speed unknown/);
+  card.hass = { ...hass, states: { ...hass.states, "binary_sensor.garden_camera": known } };
+  assert.match(portOf(card, 3).attrs, /garden_camera/);
+  assert.match(portOf(card, 3).info, /^ · Camera · 1000/);
+  assert.deepEqual([...findSnmp(card._hass, SW).ports.keys()], [1, 2, 3]);
+});
+
+test("SNMP Device: interfaces without port numbers are drawn in their order, by name", () => {
+  const { HaSwitchCard } = loadCard("ha-switch-card.js", NAMES);
+  const hass = snmp({ 1: { up: true, name: "eth10", object: "router_eth10", interface: "eth10" }, 2: { name: "eth2", object: "router_eth2", interface: "eth2" } }, { device: { model: "Router" } });
+  for (const id of Object.keys(hass.entities)) if (/_(in|out)$/.test(id)) hass.entities[id].name = hass.entities[id].name.replace("Port 1", "eth10").replace("Port 2", "eth2");
+  const card = show(HaSwitchCard, { uplink_port: 2 }, hass);
+  assert.match(html(card), /data-entity="sensor\.switch_1_in"/);
+  assert.match(portOf(card, 1).info, /^ · eth2 · No link/);
+  assert.match(portOf(card, 2).info, /^ · eth10 · 1000/);
+});
+
+test("SNMP Device: rates in bytes/s, whatever their unit", () => {
+  const { snmpRate } = loadCard("ha-switch-card.js", NAMES);
+  const st = (state, unit_of_measurement) => ({ state, attributes: { unit_of_measurement } });
+  assert.equal(snmpRate(st("1.5", "kB/s")), 1500);
+  assert.equal(snmpRate(st("8", "Mbit/s")), 1e6);
+  assert.equal(snmpRate(st("unavailable", "kB/s")), null);
+  assert.equal(snmpRate(undefined), null);
+});
+
+test("SNMP Device: the editor offers the uplink port, not the UniFi hints", () => {
+  const { HaSwitchCardEditor } = loadCard("ha-switch-card.js", NAMES);
+  const fields = (hass) => {
+    const ed = new HaSwitchCardEditor();
+    ed._config = { device_id: SW };
+    ed._hass = hass;
+    return JSON.stringify(ed._schema({ sections: {}, units: {}, port: "Port" }));
+  };
+  const schema = fields(snmp(PORTS));
+  assert.match(schema, /"uplink_port","selector":\{"number":\{"min":1,"max":8/);
+  assert.doesNotMatch(schema, /show_hints|port_pattern/);
+});

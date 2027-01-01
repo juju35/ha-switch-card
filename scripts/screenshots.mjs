@@ -283,6 +283,29 @@ const unifi = {
   entities: Object.fromEntries(unifiEntities.map(([entity_id, device_id, translation_key]) => [entity_id, { entity_id, device_id, translation_key, platform: "unifi" }])),
   states: Object.fromEntries(unifiEntities.map(([id, , , s, attributes]) => state(id, s, attributes))),
 };
+// A switch of SNMP Device (`device_id`), as its integration describes it: 8 ports on the switch's own device.
+const snmpPorts = { 1: [1000, null, 1840, 312], 2: [1000, "NAS", 912, 1610], 3: [100, "Printer", 0.4, 1.2], 5: [1000, null, 42, 118], 8: [1000, "AP", 64, 388] };
+const snmpEntities = [
+  ["binary_sensor.lab_switch_online", "online", "Online", "on", { device_class: "connectivity" }],
+  ["sensor.lab_switch_last_restart", "last_restart", "Last restart", "109530000", {}],
+  ["sensor.lab_switch_cpu_usage", "cpu", "CPU usage", "14", { unit_of_measurement: "%" }],
+  ["sensor.lab_switch_memory_usage", "memory", "Memory usage", "46", { unit_of_measurement: "%" }],
+  ["sensor.lab_switch_temperature", undefined, "Temperature", "41", { device_class: "temperature", unit_of_measurement: "°C" }],
+  ...Array.from({ length: 8 }, (_, i) => i + 1).flatMap((n) => {
+    const [speed, alias, rx, tx] = snmpPorts[n] || [];
+    const rate = (key, name, v) => [`sensor.lab_switch_port_${n}_${name}_rate`, `${key}_rate`, `Port ${n} ${name} rate`, String(v), { device_class: "data_rate", unit_of_measurement: "kB/s" }];
+    return [
+      [`binary_sensor.lab_switch_port_${n}`, "link", `Port ${n}`, speed ? "on" : "off", { device_class: "connectivity", interface: `g${n}`, alias: alias ?? null, enabled: true, speed_mbps: speed ?? null }],
+      ...(speed ? [rate("received", "receive", rx), rate("sent", "send", tx)] : []),
+    ];
+  }),
+];
+const snmp = {
+  devices: { lab: { id: "lab", name: "Lab switch", manufacturer: "Netgear", model: "GS308T" } },
+  entities: Object.fromEntries(snmpEntities.map(([entity_id, translation_key, name]) => [entity_id, { entity_id, device_id: "lab", translation_key, name, platform: "snmp_device" }])),
+  states: Object.fromEntries(snmpEntities.map(([id, , , s, attributes]) => state(id, s, attributes))),
+};
+const snmpConfig = { device_id: "lab", uplink_port: 1, watched_ports: [6] };
 const unifiConfig = { device_id: "usw", port_names: { 1: "AP", 5: "Camera", 9: "NAS" }, watched_ports: [14] };
 // Presses the header's power button as a user would: the card asks for a confirmation first.
 const turnOff = (page) => page.evaluate(() => document.querySelector("ha-switch-card").shadowRoot.querySelector(".pw").click());
@@ -314,6 +337,10 @@ await render(
     { file: "card-unifi-dark", type: "ha-switch-card", theme: "dark", width: 460, config: unifiConfig, hass: unifi },
     { file: "mini-card-unifi", type: "ha-switch-mini-card", theme: "light", width: 380, config: unifiConfig, hass: unifi },
     { file: "mini-card-unifi-dark", type: "ha-switch-mini-card", theme: "dark", width: 380, config: unifiConfig, hass: unifi },
+    { file: "card-snmp", type: "ha-switch-card", theme: "light", width: 460, config: snmpConfig, hass: snmp },
+    { file: "card-snmp-dark", type: "ha-switch-card", theme: "dark", width: 460, config: snmpConfig, hass: snmp },
+    { file: "mini-card-snmp", type: "ha-switch-mini-card", theme: "light", width: 380, config: snmpConfig, hass: snmp },
+    { file: "mini-card-snmp-dark", type: "ha-switch-mini-card", theme: "dark", width: 380, config: snmpConfig, hass: snmp },
   ],
   { icons, hass, extra: extra + ws }
 );
