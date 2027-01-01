@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Rādīt apakšvirsrakstu',
     zoom: 'Detaļu poga',
     confirm_off: 'Apstiprināt pirms izslēgšanas',
+    animations: 'Animācijas',
     illustration: 'Ilustrēta galvene',
     illustration_theme: 'Ilustrācijas motīvs',
     device_id: 'UniFi komutators (porti tiek atrasti automātiski)',

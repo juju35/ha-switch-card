@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Prikaži podnaslov',
     zoom: 'Dugme za detalje',
     confirm_off: 'Potvrdi pre isključivanja',
+    animations: 'Animacije',
     illustration: 'Ilustrovano zaglavlje',
     illustration_theme: 'Tema ilustracije',
     device_id: 'UniFi svič (portovi se pronalaze automatski)',

@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Show subtitle',
     zoom: 'Detail button',
     confirm_off: 'Confirm before turning off',
+    animations: 'Animations',
     illustration: 'Illustrated header',
     illustration_theme: 'Illustration theme',
     device_id: 'UniFi switch (its ports are found automatically)',

@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Afișează subtitlul',
     zoom: 'Buton de detalii',
     confirm_off: 'Confirmare înainte de oprire',
+    animations: 'Animații',
     illustration: 'Antet ilustrat',
     illustration_theme: 'Tema ilustrației',
     device_id: 'Switch UniFi (porturile sunt găsite automat)',

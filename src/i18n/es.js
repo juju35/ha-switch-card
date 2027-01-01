@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Mostrar subtítulo',
     zoom: 'Botón de detalle',
     confirm_off: 'Confirmar antes de apagar',
+    animations: 'Animaciones',
     illustration: 'Encabezado ilustrado',
     illustration_theme: 'Tema de la ilustración',
     device_id: 'Switch UniFi (sus puertos se encuentran automáticamente)',

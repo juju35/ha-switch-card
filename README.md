@@ -142,6 +142,7 @@ expected_speeds: # YAML only
 |---|---|---|
 | `name` | `Switch` | Title |
 | `illustration` | `true` | Illustrated header (full and mini card): a network background with the traffic flowing on it (a download and an upload lane from `traffic_in_entity` / `traffic_out_entity`, packets faster as the rate grows, still when the switch is down), the title and status pill on its left, a network strip along its bottom (flowing blue dashes, red dashes when the switch is down). `false` keeps the classic header |
+| `animations` | `true` | The animations and the transitions: `false` stops everything that moves in this card, as the reduced motion setting of the system does for all of them |
 | `illustration_theme` | `auto` | Header picture: `auto` (follows the Home Assistant theme: night with a dark theme, day with a light theme), `day` or `night` |
 | `show_title` | `true` | Show the title in the header (e.g. `false` under a section heading of your own) |
 | `subtitle` | – | Subtitle |

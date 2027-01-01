@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Pokaż podtytuł',
     zoom: 'Przycisk szczegółów',
     confirm_off: 'Potwierdzaj przed wyłączeniem',
+    animations: 'Animacje',
     illustration: 'Ilustrowany nagłówek',
     illustration_theme: 'Motyw ilustracji',
     device_id: 'Przełącznik UniFi (porty są znajdowane automatycznie)',

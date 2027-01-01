@@ -44,6 +44,7 @@ export default {
     show_subtitle: 'Vis undertitel',
     zoom: 'Detaljeknap',
     confirm_off: 'Bekræft før slukning',
+    animations: 'Animationer',
     illustration: 'Illustreret overskrift',
     illustration_theme: 'Illustrationens tema',
     device_id: 'UniFi-switch (portene findes automatisk)',
