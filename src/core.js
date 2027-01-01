@@ -24,6 +24,24 @@ export const DEFAULTS = {
   port_bottom: 39,
 };
 
+// The options that the switch `u` of `device_id` (findSwitch) fills when they are left unset, in the card and in what the
+// editor says of them. Its uptime is known by its state's device class when its key does not tell it.
+const UPTIME_CLASSES = ['uptime', 'timestamp'];
+export const deviceOptions = (hass, u, uplinkPort) => {
+  const uplink = u.snmp ? u.ports.get(Number(uplinkPort)) : null;
+  return {
+    name: u.dev?.name_by_user || u.dev?.name,
+    ports: u.ports.size ? Math.max(...u.ports.keys()) : null,
+    status_entity: u.state,
+    uptime_entity: u.uptime || ownEntity(hass, u.own, UPTIME_CLASSES),
+    connectivity_entity: u.online,
+    // The traffic shown is that of the port that leads to the rest of the network, when it is told.
+    traffic_in_entity: uplink?.rx || uplink?.rxRate,
+    traffic_out_entity: uplink?.tx || uplink?.txRate,
+    model: /GS308T(?!P)/i.test(u.dev?.model || '') ? 'gs308t' : null,
+  };
+};
+
 // Values of `status_entity` meaning online / idle when `online_state` / `idle_state` are not set: the English
 // and French ones (1.x defaulted to the French `En ligne` / `Inactif`, which still match). Compared case-insensitively.
 export const STATUS_DEFAULTS = {
@@ -694,27 +712,15 @@ export class HaSwitchCard extends HTMLElement {
     this._askUniqueIds();
     const u = this._uni;
     // By their state's device class: known once the states are there.
-    for (const [key, classes] of [['uptime', ['uptime', 'timestamp']], ['temperature', ['temperature']]]) {
+    for (const [key, classes] of [['uptime', UPTIME_CLASSES], ['temperature', ['temperature']]]) {
       if (u[key]) continue;
       u[key] = ownEntity(this._hass, u.own, classes);
       if (u[key]) changed = true;
     }
     if (!changed) return;
     const w = this._written;
-    const uplink = u.snmp ? u.ports.get(Number(w.uplink_port)) : null;
     this._kept = null;
-    const found = {
-      name: u.dev?.name_by_user || u.dev?.name,
-      ports: u.ports.size ? Math.max(...u.ports.keys()) : null,
-      status_entity: u.state,
-      uptime_entity: u.uptime,
-      connectivity_entity: u.online,
-      // The traffic shown is that of the port that leads to the rest of the network, when it is told.
-      traffic_in_entity: uplink?.rx || uplink?.rxRate,
-      traffic_out_entity: uplink?.tx || uplink?.txRate,
-      model: /GS308T(?!P)/i.test(u.dev?.model || '') ? 'gs308t' : null,
-    };
-    for (const [k, v] of Object.entries(found)) if (w[k] == null || w[k] === '') this._config[k] = v ?? DEFAULTS[k];
+    for (const [k, v] of Object.entries(deviceOptions(this._hass, u, w.uplink_port))) if (w[k] == null || w[k] === '') this._config[k] = v ?? DEFAULTS[k];
     this._configKey = JSON.stringify([this._config, [...u.ports], [...u.names], u.temperature, u.unplaced]);
     this._watchedIds = this._watched();
   }
@@ -1855,18 +1861,36 @@ export class HaSwitchCardEditor extends HTMLElement {
     this._render();
   }
 
-  // The switch picked in `device_id`: its number of ports and its name, the defaults of `ports` and `name`.
+  // The switch picked in `device_id`: what it fills when left unset, and whether it is one of SNMP Device.
   _device() {
     const id = this._config?.device_id;
     if (!id) return null;
-    const { ports, dev, snmp } = findSwitch(this._hass, String(id));
-    return { snmp, ports: ports.size ? Math.max(...ports.keys()) : undefined, name: dev?.name_by_user || dev?.name };
+    const found = findSwitch(this._hass, String(id));
+    return { snmp: found.snmp, options: deviceOptions(this._hass, found, this._config.uplink_port) };
+  }
+
+  // `uptime_unit` tells how to read a number: a boot time (the uptime of SNMP Device and UniFi) has no use for it.
+  _bootTime(device) {
+    const id = this._config?.uptime_entity || device?.options.uptime_entity;
+    return UPTIME_CLASSES.includes(this._hass?.states?.[id]?.attributes?.device_class) && !Number.isFinite(Number(this._hass.states[id].state));
+  }
+
+  // What the card uses for an option left unset, as the editor writes it under the field: an entity by its name.
+  _default(name, device, t) {
+    const v = device?.options[name] ?? (name === 'expected_speed' ? 1000 : DEFAULTS[name] ?? STATUS_DEFAULTS[name]?.join(' / '));
+    if (name === 'model') return MODELS[v]?.label ?? t.generic;
+    if (name === 'uptime_unit') return t.units[v];
+    return name.endsWith('_entity') && v ? this._hass?.states?.[v]?.attributes?.friendly_name || v : v;
   }
 
   _schema(t) {
     const device = this._device();
-    const count = Math.min(128, Number(this._config?.ports) || device?.ports || portCount(this._config || {}));
+    const count = Math.min(128, Number(this._config?.ports) || device?.options.ports || portCount(this._config || {}));
     return [
+      // First, as it fills most of the others. UniFi Network's own devices (switches, gateways, access points), not the
+      // network's clients; those of SNMP Device.
+      { name: 'device_id', selector: { device: { filter: [{ integration: 'unifi', manufacturer: 'Ubiquiti Networks' }, { integration: 'snmp_device' }] } } },
+      ...(device?.snmp ? [{ name: 'uplink_port', selector: { number: { min: 1, max: count, mode: 'box' } } }] : []),
       { name: 'name', selector: { text: {} } },
       { name: 'subtitle', selector: { text: {} } },
       { name: 'icon', selector: { icon: {} } },
@@ -1885,13 +1909,11 @@ export class HaSwitchCardEditor extends HTMLElement {
       {
         type: 'expandable', name: 'ports_section', flatten: true, title: t.sections.ports, icon: 'mdi:ethernet',
         schema: [
-          // UniFi Network's own devices (switches, gateways, access points), not the network's clients; those of SNMP Device.
-          { name: 'device_id', selector: { device: { filter: [{ integration: 'unifi', manufacturer: 'Ubiquiti Networks' }, { integration: 'snmp_device' }] } } },
           ...(device
             ? [
                 { name: 'expected_speed', selector: { number: { min: 0, max: 100000, mode: 'box', unit_of_measurement: 'Mbit/s' } } },
                 { name: 'show_ports', selector: { boolean: {} } },
-                device.snmp ? { name: 'uplink_port', selector: { number: { min: 1, max: count, mode: 'box' } } } : { name: 'show_hints', selector: { boolean: {} } },
+                ...(device.snmp ? [] : [{ name: 'show_hints', selector: { boolean: {} } }]),
               ]
             : []),
           { name: 'ports', selector: { number: { min: 1, max: 52, mode: 'box' } } },
@@ -1919,18 +1941,22 @@ export class HaSwitchCardEditor extends HTMLElement {
               { name: 'idle_state', selector: { text: {} } },
             ],
           },
-          {
-            name: 'uptime_unit',
-            selector: {
-              select: {
-                mode: 'dropdown',
-                options: [
-                  { value: 'timeticks', label: t.units.timeticks },
-                  { value: 'seconds', label: t.units.seconds },
-                ],
-              },
-            },
-          },
+          ...(this._bootTime(device)
+            ? []
+            : [
+                {
+                  name: 'uptime_unit',
+                  selector: {
+                    select: {
+                      mode: 'dropdown',
+                      options: [
+                        { value: 'timeticks', label: t.units.timeticks },
+                        { value: 'seconds', label: t.units.seconds },
+                      ],
+                    },
+                  },
+                },
+              ]),
         ],
       },
       {
@@ -2025,8 +2051,8 @@ export class HaSwitchCardEditor extends HTMLElement {
     this._form.computeLabel = (s) => t.fields[s.name] ?? s.name;
     const device = this._device();
     this._form.computeHelper = (s) => {
-      const def = device && s.name in device ? device[s.name] : s.name === 'expected_speed' ? 1000 : DEFAULTS[s.name] ?? STATUS_DEFAULTS[s.name]?.join(' / ');
-      return def !== undefined ? `${t.default}${t.colon}${def}` : undefined;
+      const def = this._default(s.name, device, t);
+      return def != null ? `${t.default}${t.colon}${def}` : undefined;
     };
   }
 }
