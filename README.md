@@ -53,7 +53,7 @@ Custom Lovelace card for Home Assistant displaying a managed network switch ([SN
 
 | Integration | What the card reads |
 |---|---|
-| <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/images/snmp_device.svg" alt="" width="16"> [SNMP Device](https://github.com/juju35/ha-snmp-device) (custom, set up from the UI) | With `device_id`: the link, speed, alias and rates of each port, and the state, uptime, CPU, memory, temperature and PoE power of the switch |
+| <img src="https://raw.githubusercontent.com/juju35/ha-snmp-device/main/custom_components/snmp_device/brand/icon.png" alt="" width="16"> [SNMP Device](https://github.com/juju35/ha-snmp-device) (custom, set up from the UI) | With `device_id`: the link, speed, alias and rates of each port, and the state, uptime, CPU, memory, temperature and PoE power of the switch |
 | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/images/snmp.png" alt="" width="16"> [SNMP](https://www.home-assistant.io/integrations/snmp/) (built in, YAML) | One sensor per port with its operational status, plus optional status, connectivity, uptime (timeticks) and traffic sensors |
 | <img src="https://raw.githubusercontent.com/juju35/ha-switch-card/main/images/unifi.png" alt="" width="16"> [UniFi Network](https://www.home-assistant.io/integrations/unifi/) (built in) | With `device_id`: the link speed and PoE power of each port, and the state, uptime and temperature of the switch |
 
