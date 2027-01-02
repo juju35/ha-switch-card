@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.21.1 - 2027-01-02
+
+### Maintenance
+- Build tools updated; nothing changes in the card.
+
 ## 1.21.0 - 2027-01-02
 
 ### Features
